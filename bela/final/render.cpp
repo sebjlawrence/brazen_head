@@ -28,15 +28,15 @@ static const char*  SERVER          = "192.168.7.1"; // the laptop as seen from 
 static const int    PORT            = 8000;
 
 // token sensor (IR break-beam)
-static const unsigned TOKEN_PIN     = 9;      // D9
+static const unsigned TOKEN_PIN     = 9;
 static const bool   TOKEN_ACTIVE_HIGH = false; // the beam reads LOW while a token blocks it
 static const float  TOKEN_ARM_SECONDS = 0.5f; // the pin reads 0 for ~1 s after Run: count nothing until it reads clear this long
 static const float  TOKEN_MIN_PULSE_SECONDS = 0.0002f; // a blocked beam this long (0.2 ms) counts as a token
 static const float  TOKEN_LOCKOUT_SECONDS = 0.15f;     // then ignore the pin this long (no double counts)
 static const float  AWAKE_SECONDS   = 20.0f;  // fed but nobody speaks: the head goes back to sleep (tokens lost)
 
-// ears and voice (both mics and both speakers are in the plinth)
-static const unsigned MIC_CHANNELS[] = {0, 1}; // left ear (LINE IN L), right ear (LINE IN R)
+// mics and voice (both mics and both speakers are in the plinth)
+static const unsigned MIC_CHANNELS[] = {0, 1}; // left mic (LINE IN L), right mic (LINE IN R)
 static const float  MIC_GAIN_DB     = 36.0f;  // analogue preamp gain
 static const float  RIGHT_TRIM_DB   = 0.0f;   // matches the right mic to the left: speak from straight in front
 static const float  BALANCE_DEADBAND_DB = 2.0f; // within this, the voice counts as "in front"
@@ -50,17 +50,17 @@ static const float  PREROLL_SECONDS = 0.3f;   // keep this much audio from befor
 static const float  MAX_ANSWER_SECONDS = 90.0f;
 
 // thinking sound: a slow brassy throb while the laptop works
-static const float  THROB_PITCH_HZ  = 73.4f;  // D2
+static const float  THROB_PITCH_HZ  = 73.4f;
 static const float  THROB_RATE_HZ   = 0.6f;   // swells per second
 static const float  THROB_VOLUME    = 0.08f;
 
 // eyes
-static const unsigned LED_PINS[]    = {10, 11};
+static const unsigned LED_PINS[]    = {10, 11}; // right eye, left eye
 static const float  EYES_WAKE_SECONDS = 0.4f;
 static const float  EYES_FADE_SECONDS = 2.0f;
 
 // eyelids
-static const unsigned LID_PIN       = 12;     // D12 
+static const unsigned LID_PIN       = 12;
 static const float  LID_CLOSED_US   = 900.f;
 static const float  LID_OPEN_US     = 1525.f; // 625 us ~ 62 deg
 static const float  LID_OPEN_SECONDS  = 0.5f;
@@ -68,14 +68,14 @@ static const float  LID_CLOSE_SECONDS = 0.8f;
 static const float  LID_LIMIT_MIN_US = 900.f, LID_LIMIT_MAX_US = 2100.f;   // never sent outside these
 
 // jaw
-static const unsigned JAW_PIN       = 14;     // D14 
+static const unsigned JAW_PIN       = 14;
 static const float  JAW_CLOSED_US   = 1700.f; // held while listening / thinking
 static const float  JAW_MOVE_MIN_US = 1800.f; // lowest point while chewing / speaking
 static const float  JAW_OPEN_US     = 2100.f; // widest while chewing / speaking
-static const float  JAW_GAPE_US     = 1900.f; // adjar
+static const float  JAW_GAPE_US     = 1900.f; // asleep: ajar, a slot for the token
 static const float  JAW_GAPE_SECONDS = 2.0f;  // slow ease back to the gape after the answer
 static const float  JAW_SLEW_US_PER_S = 1500.f; // speed for closing
-static const int    CHEW_CYCLES     = 4;      // chews per token
+static const int    CHEW_CYCLES     = 4;
 static const float  CHEW_SECONDS    = 1.5f;
 static const float  JAW_LIMIT_MIN_US = 1700.f, JAW_LIMIT_MAX_US = 2350.f; 
 
@@ -89,25 +89,24 @@ static const float  JAW_FULL_DB     = -14.f;  // this loud: jaw at JAW_OPEN_US
 // head turn
 static const unsigned STEP_PINS[4]  = {0, 1, 2, 3}; // D0-D3 -> ULN2003 IN1-IN4
 static const int    STEP_DIRECTION  = 1;      // the value that worked in stepper_test (+ -> head turns to ITS LEFT)
-static const float  HALF_STEPS_PER_DEG = 4076.f * 4.5f / 360.f;   // about 50.95
-static const float  TURN_MAX_DEG_S  = 12.f;   // cruise speed 
+static const float  HALF_STEPS_PER_DEG = 4076.f * 4.5f / 360.f;
+static const float  TURN_MAX_DEG_S  = 12.f;   // cruise speed
 static const float  TURN_MIN_DEG_S  = 2.f;    // start/stop speed
 static const float  TURN_RAMP_DEG   = 4.f;    // speeds up / slows down over this many degrees
 static const float  TURN_LIMIT_DEG  = 115.f;  // software limit (hard stops at about +/-122)
 static const float  TURN_MAX_DEG    = 60.f;   // never faces further round than this
 static const float  TURN_DEG_PER_DB = 10.f;   // left/right balance -> degrees. Tune: ask from ~45 deg to one side and adjust until the head ends up facing you
 static const float  TURN_HOME_DELAY_SECONDS = 2.5f; // back to centre this long after it falls asleep
+
 // homing switch (microswitch in the neck, pressed by the cam whenever the head is turned to ITS RIGHT)
 static const bool   HOMING_ENABLED  = false;  // true: find straight ahead with the switch at start-up
-static const unsigned HOME_PIN      = 4;      // D4: COM -> Bela 3.3V, NO -> D4, 10k from D4 to Bela GND
-static const float  HOME_OFFSET_DEG = 0.f;    // where the switch clicks, in degrees from straight ahead (+ = head's left).
-                                              // Measure once: home with 0 here; if the head then faces X deg to ITS
-                                              // left of straight ahead, set this to X (to its right: -X)
+static const unsigned HOME_PIN      = 4;
+static const float  HOME_OFFSET_DEG = 0.f;    // where the switch clicks, in degrees from straight ahead (+ = head's left). See README: measure once
 static const float  HOME_START_DELAY_SECONDS = 1.5f; // digital pins read 0 for ~1 s after Run: wait before homing
 static const float  HOME_FAST_DEG_S = 6.f;    // speed while searching for the switch
 static const float  HOME_SLOW_DEG_S = 1.5f;   // speed for the final approach (always from the head's left)
-static const float  HOME_BACKOFF_DEG = 5.f;   // move this far clear of the switch before the final approach
-static const float  HOME_SEARCH_MAX_DEG = 130.f; // give up if the switch doesn't change within this much turning
+static const float  HOME_BACKOFF_DEG = 5.f;   // clear the switch by this much before the slow approach
+static const float  HOME_SEARCH_MAX_DEG = 130.f; // give up if the switch hasn't changed after this much turning
 
 // ------------------------------------------------------------------ state
 enum State { LISTENING, RECORDING, WAITING, PLAYING, DORMANT };
@@ -130,8 +129,10 @@ static unsigned gQuietFrames = 0;
 static float gRightGain = 1;                  // RIGHT_TRIM_DB as a multiplier
 static float gDcX[2] = {0, 0}, gDcY[2] = {0, 0};   // DC blockers, one per mic
 static double gQSumEar[2] = {0, 0};           // each mic's energy over the question
+
 // token sensor
 static bool gTokenArmed = false; static unsigned gTokenClearFrames = 0, gTokenPulse = 0, gTokenLock = 0;
+
 // sound, eyes, servos
 static float gThrobP1 = 0, gThrobP2 = 0, gThrobLfo = 0, gThrobGain = 0, gSwell = 0;
 static float gLedLevel = 0, gPulseDepth = 0;  // eye brightness and throb depth (0..1)
@@ -143,6 +144,7 @@ static unsigned gChewFrames = 0;              // >0 while chewing (counts down)
 static float gVoiceMeanSq = 0, gVoiceOpen = 0; // lip-sync envelope
 static float gVoiceEnvCoef = 0, gJawAttCoef = 0, gJawRelCoef = 0;
 static bool gAwakeReady = false;              // the chew after waking has finished: lids and eyes may open
+
 // head turn
 static const int SEQ[8][4] = { {1,0,0,0},{1,1,0,0},{0,1,0,0},{0,1,1,0},{0,0,1,0},{0,0,1,1},{0,0,0,1},{1,0,0,1} };
 static long gStepPos = 0, gStepStart = 0, gStepTarget = 0;   // half-steps from the start-up position
@@ -150,19 +152,21 @@ static float gStepAcc = 0;
 static bool gStepCoils = false;               // true while turning (coils off when still)
 static bool gTurnPending = false; static float gPendingTurnDeg = 0;
 static unsigned gAsleepFrames = 0;
+
 // homing
 enum HomePhase { HOME_WAIT, HOME_FIND, HOME_CLEAR, HOME_BACKOFF, HOME_APPROACH };
 static bool gHoming = false;                  // true until homing has finished (the ritual waits)
 static int gHomePhase = HOME_WAIT;
 static long gHomePhaseStart = 0;              // gStepPos when the current phase began
 static bool gHomePressed = false; static unsigned gHomeStable = 0, gHomeWaitFrames = 0;
+
 // timing printout: t = 0 when the visitor stops speaking
 static std::atomic<unsigned long long> gClock(0);   // audio frames since start
 static unsigned long long gQEnd = 0, gTurnStartClock = 0, gPlayReadyClock = 0;
 static bool gPlayStarted = false, gPlayReadySeen = false;
 static float tSince() { return (float)((double)(gClock - gQEnd) / gRate); }
 
-// ------------------------------------------------------------------ WAV helpers (worker thread)
+// ------------------------------------------------------------------ WAV helpers
 static void put16(FILE* f, uint16_t v) { fputc(v & 255, f); fputc(v >> 8, f); }
 static void put32(FILE* f, uint32_t v) { put16(f, v & 0xffff); put16(f, v >> 16); }
 
