@@ -165,7 +165,7 @@ static const float  TURN_LIMIT_DEG  = 115.f;  // software limit (hard stops at a
 static const float  TURN_MAX_DEG    = 60.f;   // never faces further round than this
 static const float  TURN_DEG_PER_DB = 10.f;   // L-R balance -> degrees. Tune: ask from ~45 deg to one side and
                                               // adjust until the head ends up facing you
-static const bool   MICS_TURN_WITH_HEAD = true; // true: mics are in the head (it turns BY the balance, so a second
+static const bool   MICS_TURN_WITH_HEAD = false; // (6 Dec: mics are in the plinth) true: mics are in the head (it turns BY the balance, so a second
                                               // question corrects the first). false: mics fixed in the plinth
                                               // (it turns TO the angle the balance gives)
 static const bool   TIMING_DEBUG    = true;   // print a timeline for each question: [t=...] seconds after the question ended

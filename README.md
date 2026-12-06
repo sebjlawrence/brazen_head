@@ -87,8 +87,8 @@ Not committed (see `.gitignore`): `.venv/` (at the top of the folder), and insid
 | Eyelid servo (FS90) | D12 (P2.29) | 900 µs closed, 1525 µs open (~62°) |
 | Jaw servo (MG90S) | D14 (P2.33) | 1700 µs closed, 1800–2100 µs moving, 1900 µs gape |
 | Homing microswitch (optional) | D4 | COM → Bela 3.3 V, NO → D4, 10 kΩ from D4 to Bela GND. Pressed by the cam under the big gear whenever the head is turned to its right |
-| Two capsule mics | LINE IN L / R | Bias from the Bela's 3.3 V; mixed for the question, and their loudness difference steers the head |
-| PAM8403 amp + two 40 mm speakers | PHONES L | One mono voice; amp L in jumpered to R in so both speakers play |
+| Two capsule mics (in the plinth) | LINE IN L / R | Bias from the Bela's 3.3 V; mixed for the question. They don't turn, so their left/right loudness difference gives the angle the head turns to |
+| PAM8403 amp + two 40 mm speakers (in the plinth) | PHONES L | One mono voice; amp L in jumpered to R in so both speakers play |
 
 **Power:** the Bela runs from the laptop's USB. The servos, stepper and amp run from a separate 5 V board on **its own wall charger** (never the laptop), with a 1000 µF capacitor across its 5 V and GND. Exactly **one ground wire** joins the Bela to the power board: more than one, or both on the laptop's USB, makes the speakers crackle. Only one motor moves at a time to stay within the board's 2 A.
 

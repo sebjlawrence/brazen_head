@@ -3,6 +3,7 @@
  *
  *   token -> the jaw chews -> then the eyelids open and the eyes light -> the visitor asks
  *   -> the question goes to the laptop; during the thinking throb the head turns to face the voice
+ *      (the two mics and the speakers are fixed in the plinth, so the head turns TO the angle the mics give)
  *   -> the answer plays, with the jaw following the voice -> eyelids close, eyes fade, jaw eases to
  *   its gape -> the head turns back to centre.
  *
@@ -34,10 +35,10 @@ static const float  TOKEN_ARM_SECONDS = 0.5f; // the pin reads 0 for ~1 s after 
 static const float  TOKEN_MIN_PULSE_SECONDS = 0.0002f; // a blocked beam this long (0.2 ms) counts as a token
 static const float  TOKEN_LOCKOUT_SECONDS = 0.15f;     // then ignore the pin this long (no double counts)
 static const float  AWAKE_SECONDS   = 20.0f;  // fed but nobody speaks: the head goes back to sleep (tokens lost)
-// ears and voice
-static const unsigned MIC_CHANNELS[] = {0, 1}; // left ear (LINE IN L), right ear (LINE IN R); recorded mixed
+// ears and voice (both mics and both speakers are in the plinth)
+static const unsigned MIC_CHANNELS[] = {0, 1}; // left mic (LINE IN L), right mic (LINE IN R); recorded mixed
 static const float  MIC_GAIN_DB     = 36.0f;  // analogue preamp gain; aim for question peaks of 0.3-0.5
-static const float  RIGHT_TRIM_DB   = 0.0f;   // matches the right ear to the left: speak from straight in front
+static const float  RIGHT_TRIM_DB   = 0.0f;   // matches the right mic to the left: speak from straight in front
                                               // and set it so the console says "in front"
 static const float  BALANCE_DEADBAND_DB = 2.0f; // within this, the voice counts as "in front"
 static const float  OUTPUT_GAIN     = 0.5f;   // level sent to the amp; set loudness with the amp's knob (~1 W)
@@ -89,10 +90,9 @@ static const float  TURN_MIN_DEG_S  = 2.f;    // start/stop speed
 static const float  TURN_RAMP_DEG   = 4.f;    // speeds up / slows down over this many degrees
 static const float  TURN_LIMIT_DEG  = 115.f;  // software limit (hard stops at about +/-122)
 static const float  TURN_MAX_DEG    = 60.f;   // never faces further round than this
-static const float  TURN_DEG_PER_DB = 10.f;   // left/right balance -> degrees. Tune: ask from ~45 deg to one side
-                                              // and adjust until the head ends up facing you
-static const bool   MICS_TURN_WITH_HEAD = true; // true: mics in the head (it turns BY the balance).
-                                                // false: mics in the plinth (it turns TO the angle the balance gives)
+static const float  TURN_DEG_PER_DB = 10.f;   // left/right balance -> angle to face (the mics don't turn, so it's
+                                              // the same answer wherever the head is). Tune: ask from ~45 deg to
+                                              // one side and adjust until the head ends up facing you
 static const float  TURN_HOME_DELAY_SECONDS = 2.5f; // back to centre this long after it falls asleep
 // homing switch (microswitch in the neck, pressed by the cam whenever the head is turned to ITS RIGHT)
 static const bool   HOMING_ENABLED  = false;  // true: find straight ahead with the switch at start-up
@@ -125,8 +125,8 @@ static unsigned gWin = 882, gWinCount = 0; static float gWinSum = 0;
 static float gBackground = 0.002f; static unsigned gSettle = 0;   // frames to ignore before triggering
 static unsigned gQuietFrames = 0;
 static float gRightGain = 1;                  // RIGHT_TRIM_DB as a multiplier
-static float gDcX[2] = {0, 0}, gDcY[2] = {0, 0};   // DC blockers, one per ear
-static double gQSumEar[2] = {0, 0};           // each ear's energy over the question
+static float gDcX[2] = {0, 0}, gDcY[2] = {0, 0};   // DC blockers, one per mic
+static double gQSumEar[2] = {0, 0};           // each mic's energy over the question
 // token sensor
 static bool gTokenArmed = false; static unsigned gTokenClearFrames = 0, gTokenPulse = 0, gTokenLock = 0;
 // sound, eyes, servos
@@ -416,13 +416,13 @@ static void endWindow()
 		if(gQuietFrames >= SILENCE_SECONDS * gRate || full) {
 			float speech = (gRecLen - gQuietFrames) / gRate - PREROLL_SECONDS;
 			if(speech < MIN_SECONDS) { gAwakeFrames = 0; gState = LISTENING; return; }   // a cough or knock
-			// where the voice came from: the louder ear is that side. Queue the turn for the thinking throb.
+			// where the voice came from: the louder mic is that side. The mics are fixed in the plinth, so the balance
+			// gives the angle to face directly. Queue the turn for the thinking throb.
 			float balanceDb = 10.f * log10f((float)((gQSumEar[0] + 1e-9) / (gQSumEar[1] + 1e-9)));
 			const char* side = balanceDb > BALANCE_DEADBAND_DB ? "left" : balanceDb < -BALANCE_DEADBAND_DB ? "right" : "in front";
 			rt_printf("Voice from the %s (L-R %+.1f dB)\n", side, balanceDb);
 			float b = fabsf(balanceDb) < BALANCE_DEADBAND_DB ? 0.f : balanceDb;
-			float base = MICS_TURN_WITH_HEAD ? stepDeg(gStepTarget) : 0.f;
-			gPendingTurnDeg = fmaxf(-TURN_MAX_DEG, fminf(TURN_MAX_DEG, base + b * TURN_DEG_PER_DB));
+			gPendingTurnDeg = fmaxf(-TURN_MAX_DEG, fminf(TURN_MAX_DEG, b * TURN_DEG_PER_DB));
 			gTurnPending = true;
 
 			gQuestionTokens = std::max(1, (int)gTokens.exchange(0));   // spend the tokens fed so far
@@ -552,7 +552,7 @@ void render(BelaContext* context, void*)
 {
 	jawControl(gState, context->audioFrames);
 	for(unsigned n = 0; n < context->audioFrames; n++) {
-		// both ears, DC offset (mic bias) removed, mixed for the recording
+		// both mics, DC offset (mic bias) removed, mixed for the recording
 		float ear[2];
 		for(unsigned m = 0; m < 2; m++) {
 			float x = audioRead(context, n, MIC_CHANNELS[m]) * (m == 1 ? gRightGain : 1.f);
