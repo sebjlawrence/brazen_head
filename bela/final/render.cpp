@@ -6,7 +6,8 @@
  *   -> the answer plays, with the jaw following the voice -> eyelids close, eyes fade, jaw eases to
  *   its gape -> the head turns back to centre.
  *
- * Turn the head to face straight ahead before pressing Run: the start-up position counts as 0 degrees.
+ * Start-up position: with HOMING_ENABLED = false, turn the head to face straight ahead before pressing Run (wherever
+ * it is counts as 0 degrees). With HOMING_ENABLED = true, it finds straight ahead itself with the homing switch.
  * One mover at a time: the head never turns while the jaw chews, and the answer waits for a turn to end.
  * The test and calibration version (servo sweeps, no-token mode, level printouts) is bela/full_test.
  */
@@ -93,6 +94,17 @@ static const float  TURN_DEG_PER_DB = 10.f;   // left/right balance -> degrees. 
 static const bool   MICS_TURN_WITH_HEAD = true; // true: mics in the head (it turns BY the balance).
                                                 // false: mics in the plinth (it turns TO the angle the balance gives)
 static const float  TURN_HOME_DELAY_SECONDS = 2.5f; // back to centre this long after it falls asleep
+// homing switch (microswitch in the neck, pressed by the cam whenever the head is turned to ITS RIGHT)
+static const bool   HOMING_ENABLED  = false;  // true: find straight ahead with the switch at start-up
+static const unsigned HOME_PIN      = 4;      // D4: COM -> Bela 3.3V, NO -> D4, 10k from D4 to Bela GND
+static const float  HOME_OFFSET_DEG = 0.f;    // where the switch clicks, in degrees from straight ahead (+ = head's left).
+                                              // Measure once: home with 0 here; if the head then faces X deg to ITS
+                                              // left of straight ahead, set this to X (to its right: -X)
+static const float  HOME_START_DELAY_SECONDS = 1.5f; // digital pins read 0 for ~1 s after Run: wait before homing
+static const float  HOME_FAST_DEG_S = 6.f;    // speed while searching for the switch
+static const float  HOME_SLOW_DEG_S = 1.5f;   // speed for the final approach (always from the head's left)
+static const float  HOME_BACKOFF_DEG = 5.f;   // move this far clear of the switch before the final approach
+static const float  HOME_SEARCH_MAX_DEG = 130.f; // give up if the switch doesn't change within this much turning
 
 // ------------------------------------------------------------------ state
 enum State { LISTENING, RECORDING, WAITING, PLAYING, DORMANT };
@@ -135,6 +147,12 @@ static float gStepAcc = 0;
 static bool gStepCoils = false;               // true while turning (coils off when still)
 static bool gTurnPending = false; static float gPendingTurnDeg = 0;
 static unsigned gAsleepFrames = 0;
+// homing
+enum HomePhase { HOME_WAIT, HOME_FIND, HOME_CLEAR, HOME_BACKOFF, HOME_APPROACH };
+static bool gHoming = false;                  // true until homing has finished (the ritual waits)
+static int gHomePhase = HOME_WAIT;
+static long gHomePhaseStart = 0;              // gStepPos when the current phase began
+static bool gHomePressed = false; static unsigned gHomeStable = 0, gHomeWaitFrames = 0;
 // timing printout: t = 0 when the visitor stops speaking
 static std::atomic<unsigned long long> gClock(0);   // audio frames since start
 static unsigned long long gQEnd = 0, gTurnStartClock = 0, gPlayReadyClock = 0;
@@ -264,6 +282,7 @@ bool setup(BelaContext* context, void*)
 	pinMode(context, 0, TOKEN_PIN, INPUT);
 	for(unsigned pin : {LED_PINS[0], LED_PINS[1], LID_PIN, JAW_PIN}) pinMode(context, 0, pin, OUTPUT);
 	for(unsigned pin : STEP_PINS) pinMode(context, 0, pin, OUTPUT);
+	if(HOMING_ENABLED) { pinMode(context, 0, HOME_PIN, INPUT); gHoming = true; }
 	for(unsigned ch : MIC_CHANNELS) Bela_setAudioInputGain(ch, MIC_GAIN_DB);
 
 	gServoPeriod = (unsigned)(gRate * 0.02f);   // one servo pulse every 20 ms
@@ -273,8 +292,9 @@ bool setup(BelaContext* context, void*)
 	gJawRelCoef = expf(-1.f / (JAW_RELEASE_SECONDS * blockRate));
 
 	gWorker = std::thread(worker);
-	printf("Brazen Head: the head is assumed to face STRAIGHT AHEAD now. Server http://%s:%d.\n", SERVER, PORT);
-	printf("The Head sleeps. Feed it a token, then ask.\n");
+	if(HOMING_ENABLED) printf("Brazen Head: homing the head with the switch first. Server http://%s:%d.\n", SERVER, PORT);
+	else printf("Brazen Head: the head is assumed to face STRAIGHT AHEAD now. Server http://%s:%d.\n", SERVER, PORT);
+	if(!HOMING_ENABLED) printf("The Head sleeps. Feed it a token, then ask.\n");
 	return true;
 }
 
@@ -315,6 +335,57 @@ static void stepperFrame(BelaContext* context, unsigned d)
 	}
 	int ph = (int)(((gStepPos * STEP_DIRECTION) % 8 + 8) % 8);
 	for(int i = 0; i < 4; i++) digitalWrite(context, d, STEP_PINS[i], (gStepCoils && SEQ[ph][i]) ? HIGH : LOW);
+}
+
+// One audio frame of homing at start-up. The switch is pressed whenever the head is turned to its right, so:
+//   FIND:     if the switch started released, turn right until it presses
+//   CLEAR:    turn left until it releases, then BACKOFF a few degrees further left
+//   APPROACH: turn right slowly until it presses: that edge is HOME_OFFSET_DEG; then turn to 0 (straight ahead).
+// Always ending with the same slow approach from the same side makes the result repeatable. If the switch doesn't
+// change within HOME_SEARCH_MAX_DEG, homing gives up and the head goes back to where it started, which then
+// counts as straight ahead (as with HOMING_ENABLED = false).
+static void homeTo(int phase) { gHomePhase = phase; gHomePhaseStart = gStepPos; }
+
+static void homingFrame(BelaContext* context, unsigned d)
+{
+	bool raw = digitalRead(context, d, HOME_PIN) != 0;   // debounced: must hold for 2 ms
+	if(raw != gHomePressed) { if(++gHomeStable >= (unsigned)(0.002f * gRate)) { gHomePressed = raw; gHomeStable = 0; } }
+	else gHomeStable = 0;
+
+	if(gHomePhase == HOME_WAIT) {                        // let the pin readings settle after Run
+		if(++gHomeWaitFrames < (unsigned)(HOME_START_DELAY_SECONDS * gRate)) return;
+		gHomePressed = raw; gHomeStable = 0;
+		rt_printf("Homing: switch %s\n", raw ? "pressed (head to its right)" : "released (head to its left)");
+		homeTo(raw ? HOME_CLEAR : HOME_FIND);
+	}
+	if(gHomePhase == HOME_FIND && gHomePressed)   homeTo(HOME_CLEAR);
+	if(gHomePhase == HOME_CLEAR && !gHomePressed) homeTo(HOME_BACKOFF);
+	if(gHomePhase == HOME_BACKOFF && stepDeg(gStepPos - gHomePhaseStart) >= HOME_BACKOFF_DEG) homeTo(HOME_APPROACH);
+	if(gHomePhase == HOME_APPROACH && gHomePressed) {    // found the edge
+		gHoming = false;
+		long edge = lrintf(HOME_OFFSET_DEG * HALF_STEPS_PER_DEG);   // keep the coil phase continuous (within 4 half-steps)
+		long diff = ((gStepPos - edge) % 8 + 8) % 8; if(diff > 4) diff -= 8;
+		gStepPos = gStepTarget = edge + diff;
+		gStepCoils = false;
+		rt_printf("Homed: switch edge at %.1f deg. Turning to straight ahead.\n", HOME_OFFSET_DEG);
+		turnTo(0.f);
+		rt_printf("The Head sleeps. Feed it a token, then ask.\n");
+		return;
+	}
+	if(fabsf(stepDeg(gStepPos - gHomePhaseStart)) > HOME_SEARCH_MAX_DEG) {
+		gHoming = false;
+		rt_printf("HOMING FAILED: the switch never changed. Check its wiring and the cam. Going back to the start\n"
+		          "position, which counts as straight ahead (line the head up by hand next time).\n");
+		turnTo(0.f);
+		rt_printf("The Head sleeps. Feed it a token, then ask.\n");
+		return;
+	}
+	int dir = (gHomePhase == HOME_CLEAR || gHomePhase == HOME_BACKOFF) ? 1 : -1;   // + = head's left
+	float speed = gHomePhase == HOME_APPROACH ? HOME_SLOW_DEG_S : HOME_FAST_DEG_S;
+	gStepAcc += speed * HALF_STEPS_PER_DEG / gRate;
+	while(gStepAcc >= 1.f) { gStepPos += dir; gStepAcc -= 1.f; }
+	int ph = (int)(((gStepPos * STEP_DIRECTION) % 8 + 8) % 8);
+	for(int i = 0; i < 4; i++) digitalWrite(context, d, STEP_PINS[i], SEQ[ph][i] ? HIGH : LOW);
 }
 
 // ------------------------------------------------------------------ listening
@@ -414,7 +485,7 @@ static void readToken(BelaContext* context, unsigned d)
 		return;
 	}
 	if(gTokenLock) gTokenLock--;
-	if(!blocked) { gTokenPulse = 0; return; }
+	if(!blocked || gHoming) { gTokenPulse = 0; return; }   // tokens are ignored until homing has finished
 	if(++gTokenPulse != (unsigned)(TOKEN_MIN_PULSE_SECONDS * gRate) + 1 || gTokenLock) return;
 	gTokenLock = (unsigned)(TOKEN_LOCKOUT_SECONDS * gRate);
 	int n = ++gTokens;
@@ -502,7 +573,7 @@ void render(BelaContext* context, void*)
 		else if(gChewFrames == 0 && !gAwakeReady) { gAwakeReady = true; rt_printf("The eyes open.\n"); }
 		if(gTurnPending && gAwakeReady && (state == WAITING || state == PLAYING)) { gTurnPending = false; turnTo(gPendingTurnDeg); }
 		if(state == DORMANT) {   // back to centre once asleep and settled
-			if(++gAsleepFrames > TURN_HOME_DELAY_SECONDS * gRate && !gStepCoils && gStepPos != 0 && gChewFrames == 0) {
+			if(++gAsleepFrames > TURN_HOME_DELAY_SECONDS * gRate && !gHoming && !gStepCoils && gStepPos != 0 && gChewFrames == 0) {
 				rt_printf("Back to centre.\n"); turnTo(0.f);
 			}
 		} else gAsleepFrames = 0;
@@ -547,7 +618,7 @@ void render(BelaContext* context, void*)
 
 		lidControl(state);
 		servoPulses(context, d);
-		stepperFrame(context, d);
+		if(gHoming) homingFrame(context, d); else stepperFrame(context, d);
 		bool eyes = eyesOn(state);
 		for(unsigned pin : LED_PINS) digitalWrite(context, d, pin, eyes ? HIGH : LOW);
 		for(unsigned ch = 0; ch < context->audioOutChannels; ch++) audioWrite(context, n, ch, out);
