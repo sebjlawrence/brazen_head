@@ -3,14 +3,12 @@
  *
  *   token -> the jaw chews -> then the eyelids open and the eyes light -> the visitor asks
  *   -> the question goes to the laptop; during the thinking throb the head turns to face the voice
- *      (the two mics and the speakers are fixed in the plinth, so the head turns TO the angle the mics give)
+ *      (the mics and speakers are fixed in the plinth, so the head turns TO the angle the mics give)
  *   -> the answer plays, with the jaw following the voice -> eyelids close, eyes fade, jaw eases to
  *   its gape -> the head turns back to centre.
  *
  * Start-up position: with HOMING_ENABLED = false, turn the head to face straight ahead before pressing Run (wherever
  * it is counts as 0 degrees). With HOMING_ENABLED = true, it finds straight ahead itself with the homing switch.
- * One mover at a time: the head never turns while the jaw chews, and the answer waits for a turn to end.
- * The test and calibration version (servo sweeps, no-token mode, level printouts) is bela/full_test.
  */
 #include <Bela.h>
 #include <algorithm>
@@ -28,6 +26,7 @@
 // ------------------------------------------------------------------ settings
 static const char*  SERVER          = "192.168.7.1"; // the laptop as seen from the Bela (try 192.168.6.1 if this fails)
 static const int    PORT            = 8000;
+
 // token sensor (IR break-beam)
 static const unsigned TOKEN_PIN     = 9;      // D9
 static const bool   TOKEN_ACTIVE_HIGH = false; // the beam reads LOW while a token blocks it
@@ -35,64 +34,68 @@ static const float  TOKEN_ARM_SECONDS = 0.5f; // the pin reads 0 for ~1 s after 
 static const float  TOKEN_MIN_PULSE_SECONDS = 0.0002f; // a blocked beam this long (0.2 ms) counts as a token
 static const float  TOKEN_LOCKOUT_SECONDS = 0.15f;     // then ignore the pin this long (no double counts)
 static const float  AWAKE_SECONDS   = 20.0f;  // fed but nobody speaks: the head goes back to sleep (tokens lost)
+
 // ears and voice (both mics and both speakers are in the plinth)
-static const unsigned MIC_CHANNELS[] = {0, 1}; // left mic (LINE IN L), right mic (LINE IN R); recorded mixed
-static const float  MIC_GAIN_DB     = 36.0f;  // analogue preamp gain; aim for question peaks of 0.3-0.5
+static const unsigned MIC_CHANNELS[] = {0, 1}; // left ear (LINE IN L), right ear (LINE IN R)
+static const float  MIC_GAIN_DB     = 36.0f;  // analogue preamp gain
 static const float  RIGHT_TRIM_DB   = 0.0f;   // matches the right mic to the left: speak from straight in front
-                                              // and set it so the console says "in front"
 static const float  BALANCE_DEADBAND_DB = 2.0f; // within this, the voice counts as "in front"
-static const float  OUTPUT_GAIN     = 0.5f;   // level sent to the amp; set loudness with the amp's knob (~1 W)
+static const float  OUTPUT_GAIN     = 0.5f;   // level sent to the amp
 static const float  START_FACTOR    = 4.0f;   // speech starts when the level is this many times the background
-static const float  MIN_START_LEVEL = 0.005f; // ...and at least this loud (RMS)
+static const float  MIN_START_LEVEL = 0.005f; // and at least this loud (RMS)
 static const float  SILENCE_SECONDS = 1.2f;   // stop recording after this long quiet
-static const float  MAX_SECONDS     = 8.0f;   // longest question
+static const float  MAX_SECONDS     = 10.0f;   // longest question
 static const float  MIN_SECONDS     = 0.4f;   // shorter blips are ignored (a cough, a knock)
 static const float  PREROLL_SECONDS = 0.3f;   // keep this much audio from before speech started
 static const float  MAX_ANSWER_SECONDS = 90.0f;
+
 // thinking sound: a slow brassy throb while the laptop works
 static const float  THROB_PITCH_HZ  = 73.4f;  // D2
 static const float  THROB_RATE_HZ   = 0.6f;   // swells per second
 static const float  THROB_VOLUME    = 0.08f;
+
 // eyes
-static const unsigned LED_PINS[]    = {10, 11}; // right, left eye LEDs
+static const unsigned LED_PINS[]    = {10, 11};
 static const float  EYES_WAKE_SECONDS = 0.4f;
 static const float  EYES_FADE_SECONDS = 2.0f;
-// eyelids (FS90, measured 21 Nov)
-static const unsigned LID_PIN       = 12;     // D12 (P2.29)
+
+// eyelids
+static const unsigned LID_PIN       = 12;     // D12 
 static const float  LID_CLOSED_US   = 900.f;
 static const float  LID_OPEN_US     = 1525.f; // 625 us ~ 62 deg
 static const float  LID_OPEN_SECONDS  = 0.5f;
 static const float  LID_CLOSE_SECONDS = 0.8f;
 static const float  LID_LIMIT_MIN_US = 900.f, LID_LIMIT_MAX_US = 2100.f;   // never sent outside these
-// jaw (MG90S, 2:1 lever, gravity opens; measured 29 Nov)
-static const unsigned JAW_PIN       = 14;     // D14 (P2.33)
+
+// jaw
+static const unsigned JAW_PIN       = 14;     // D14 
 static const float  JAW_CLOSED_US   = 1700.f; // held while listening / thinking
 static const float  JAW_MOVE_MIN_US = 1800.f; // lowest point while chewing / speaking
-static const float  JAW_OPEN_US     = 2100.f; // widest while chewing / speaking (2200 was too wide)
-static const float  JAW_GAPE_US     = 1900.f; // asleep: ajar, a slot for the token
+static const float  JAW_OPEN_US     = 2100.f; // widest while chewing / speaking
+static const float  JAW_GAPE_US     = 1900.f; // adjar
 static const float  JAW_GAPE_SECONDS = 2.0f;  // slow ease back to the gape after the answer
 static const float  JAW_SLEW_US_PER_S = 1500.f; // speed for closing
 static const int    CHEW_CYCLES     = 4;      // chews per token
 static const float  CHEW_SECONDS    = 1.5f;
-static const float  JAW_LIMIT_MIN_US = 1700.f, JAW_LIMIT_MAX_US = 2350.f;  // never sent outside these
-// lip-sync: loudness of the voice -> how far the jaw opens
+static const float  JAW_LIMIT_MIN_US = 1700.f, JAW_LIMIT_MAX_US = 2350.f; 
+
+// lip-sync
 static const float  JAW_ENV_SECONDS = 0.015f; // RMS window
 static const float  JAW_ATTACK_SECONDS  = 0.020f; // snaps open on a syllable
 static const float  JAW_RELEASE_SECONDS = 0.080f; // settles between words
 static const float  JAW_GATE_DB     = -40.f;  // quieter than this: jaw at JAW_MOVE_MIN_US
 static const float  JAW_FULL_DB     = -14.f;  // this loud: jaw at JAW_OPEN_US
-// head turn (28BYJ-48 + ULN2003, 16T -> 72T gears)
+
+// head turn
 static const unsigned STEP_PINS[4]  = {0, 1, 2, 3}; // D0-D3 -> ULN2003 IN1-IN4
-static const int    STEP_DIRECTION  = 1;      // the value that worked in stepper_test (+ = head turns to ITS LEFT)
+static const int    STEP_DIRECTION  = 1;      // the value that worked in stepper_test (+ -> head turns to ITS LEFT)
 static const float  HALF_STEPS_PER_DEG = 4076.f * 4.5f / 360.f;   // about 50.95
-static const float  TURN_MAX_DEG_S  = 12.f;   // cruise speed (drop to 8 if it skips)
+static const float  TURN_MAX_DEG_S  = 12.f;   // cruise speed 
 static const float  TURN_MIN_DEG_S  = 2.f;    // start/stop speed
 static const float  TURN_RAMP_DEG   = 4.f;    // speeds up / slows down over this many degrees
 static const float  TURN_LIMIT_DEG  = 115.f;  // software limit (hard stops at about +/-122)
 static const float  TURN_MAX_DEG    = 60.f;   // never faces further round than this
-static const float  TURN_DEG_PER_DB = 10.f;   // left/right balance -> angle to face (the mics don't turn, so it's
-                                              // the same answer wherever the head is). Tune: ask from ~45 deg to
-                                              // one side and adjust until the head ends up facing you
+static const float  TURN_DEG_PER_DB = 10.f;   // left/right balance -> degrees. Tune: ask from ~45 deg to one side and adjust until the head ends up facing you
 static const float  TURN_HOME_DELAY_SECONDS = 2.5f; // back to centre this long after it falls asleep
 // homing switch (microswitch in the neck, pressed by the cam whenever the head is turned to ITS RIGHT)
 static const bool   HOMING_ENABLED  = false;  // true: find straight ahead with the switch at start-up
@@ -416,8 +419,8 @@ static void endWindow()
 		if(gQuietFrames >= SILENCE_SECONDS * gRate || full) {
 			float speech = (gRecLen - gQuietFrames) / gRate - PREROLL_SECONDS;
 			if(speech < MIN_SECONDS) { gAwakeFrames = 0; gState = LISTENING; return; }   // a cough or knock
-			// where the voice came from: the louder mic is that side. The mics are fixed in the plinth, so the balance
-			// gives the angle to face directly. Queue the turn for the thinking throb.
+			// where the voice came from: the louder mic is that side. The mics are fixed in the plinth, so the
+			// balance gives the angle to face directly. Queue the turn for the thinking throb.
 			float balanceDb = 10.f * log10f((float)((gQSumEar[0] + 1e-9) / (gQSumEar[1] + 1e-9)));
 			const char* side = balanceDb > BALANCE_DEADBAND_DB ? "left" : balanceDb < -BALANCE_DEADBAND_DB ? "right" : "in front";
 			rt_printf("Voice from the %s (L-R %+.1f dB)\n", side, balanceDb);
