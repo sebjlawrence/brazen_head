@@ -10,6 +10,7 @@
  * Start-up position: with HOMING_ENABLED = false, turn the head to face straight ahead before pressing Run (wherever
  * it is counts as 0 degrees). With HOMING_ENABLED = true, it finds straight ahead itself with the homing switch.
  */
+ 
 #include <Bela.h>
 #include <algorithm>
 #include <atomic>
@@ -123,7 +124,7 @@ static std::vector<float> gRec;       static unsigned gRecLen = 0;
 static std::vector<float> gPlay;      static std::atomic<unsigned> gPlayLen(0); static unsigned gPlayPos = 0;
 
 // level detection (20 ms windows) and voice direction
-static unsigned gWin = 882, gWinCount = 0; static float gWinSum = 0;
+static unsigned gWin = 882, gWinCount = 0; static float gWinSum = 0;   // 20 ms of frames: level windows and servo period
 static float gBackground = 0.002f; static unsigned gSettle = 0;   // frames to ignore before triggering
 static unsigned gQuietFrames = 0;
 static float gRightGain = 1;                  // RIGHT_TRIM_DB as a multiplier
@@ -139,7 +140,7 @@ static float gLedLevel = 0, gPulseDepth = 0;  // eye brightness and throb depth 
 static unsigned gPwmCount = 0;                // software PWM for the LEDs (64 steps)
 static float gLidUs = LID_CLOSED_US, gLidPulse = LID_CLOSED_US;
 static float gJawUs = JAW_GAPE_US,   gJawPulse = JAW_GAPE_US;
-static unsigned gServoPhase = 0, gServoPeriod = 882;
+static unsigned gServoPhase = 0;
 static unsigned gChewFrames = 0;              // >0 while chewing (counts down)
 static float gVoiceMeanSq = 0, gVoiceOpen = 0; // lip-sync envelope
 static float gVoiceEnvCoef = 0, gJawAttCoef = 0, gJawRelCoef = 0;
@@ -165,6 +166,7 @@ static std::atomic<unsigned long long> gClock(0);   // audio frames since start
 static unsigned long long gQEnd = 0, gTurnStartClock = 0, gPlayReadyClock = 0;
 static bool gPlayStarted = false, gPlayReadySeen = false;
 static float tSince() { return (float)((double)(gClock - gQEnd) / gRate); }
+static const char* SLEEPS_MSG = "The Head sleeps. Feed it a token, then ask.\n";
 
 // ------------------------------------------------------------------ WAV helpers
 static void put16(FILE* f, uint16_t v) { fputc(v & 255, f); fputc(v >> 8, f); }
@@ -292,21 +294,30 @@ bool setup(BelaContext* context, void*)
 	if(HOMING_ENABLED) { pinMode(context, 0, HOME_PIN, INPUT); gHoming = true; }
 	for(unsigned ch : MIC_CHANNELS) Bela_setAudioInputGain(ch, MIC_GAIN_DB);
 
-	gServoPeriod = (unsigned)(gRate * 0.02f);   // one servo pulse every 20 ms
 	gVoiceEnvCoef = expf(-1.f / (JAW_ENV_SECONDS * gRate));
 	float blockRate = gRate / context->audioFrames;
 	gJawAttCoef = expf(-1.f / (JAW_ATTACK_SECONDS * blockRate));
 	gJawRelCoef = expf(-1.f / (JAW_RELEASE_SECONDS * blockRate));
 
 	gWorker = std::thread(worker);
-	if(HOMING_ENABLED) printf("Brazen Head: homing the head with the switch first. Server http://%s:%d.\n", SERVER, PORT);
-	else printf("Brazen Head: the head is assumed to face STRAIGHT AHEAD now. Server http://%s:%d.\n", SERVER, PORT);
-	if(!HOMING_ENABLED) printf("The Head sleeps. Feed it a token, then ask.\n");
+	printf("Brazen Head: %s. Server http://%s:%d.\n", HOMING_ENABLED ? "homing the head with the switch first"
+	       : "the head is assumed to face STRAIGHT AHEAD now", SERVER, PORT);
+	if(!HOMING_ENABLED) printf("%s", SLEEPS_MSG);
 	return true;
 }
 
 // ------------------------------------------------------------------ head turn
 static float stepDeg(long s) { return s / HALF_STEPS_PER_DEG; }
+
+// Drives D0-D3 with the half-step pattern for gStepPos (all off when on = false).
+static void writeCoils(BelaContext* context, unsigned d, bool on)
+{
+	int ph = (int)(((gStepPos * STEP_DIRECTION) % 8 + 8) % 8);
+	for(int i = 0; i < 4; i++) digitalWrite(context, d, STEP_PINS[i], (on && SEQ[ph][i]) ? HIGH : LOW);
+}
+
+// Starts a console line with the [t=...] timeline stamp, but only while the head is awake.
+static void stamp() { if(gState != DORMANT) rt_printf("[t=%.2f] ", tSince()); }
 
 static void turnTo(float deg)
 {
@@ -317,8 +328,7 @@ static void turnTo(float deg)
 	gStepCoils = t != gStepPos;
 	if(gStepCoils) {
 		gTurnStartClock = gClock;
-		if(gState != DORMANT) rt_printf("[t=%.2f] Turning from %.0f to %.0f deg\n", tSince(), stepDeg(gStepPos), deg);
-		else rt_printf("Turning from %.0f to %.0f deg\n", stepDeg(gStepPos), deg);
+		stamp(); rt_printf("Turning from %.0f to %.0f deg\n", stepDeg(gStepPos), deg);
 	}
 }
 
@@ -335,13 +345,10 @@ static void stepperFrame(BelaContext* context, unsigned d)
 		while(gStepAcc >= 1.f && gStepPos != gStepTarget) { gStepPos += gStepTarget > gStepPos ? 1 : -1; gStepAcc -= 1.f; }
 		if(gStepPos == gStepTarget) {
 			gStepCoils = false;
-			float took = (float)((double)(gClock - gTurnStartClock) / gRate);
-			if(gState != DORMANT) rt_printf("[t=%.2f] Head at %.1f deg (turn took %.2f s)\n", tSince(), stepDeg(gStepPos), took);
-			else rt_printf("Head at %.1f deg\n", stepDeg(gStepPos));
+			stamp(); rt_printf("Head at %.1f deg (turn took %.2f s)\n", stepDeg(gStepPos), (float)((double)(gClock - gTurnStartClock) / gRate));
 		}
 	}
-	int ph = (int)(((gStepPos * STEP_DIRECTION) % 8 + 8) % 8);
-	for(int i = 0; i < 4; i++) digitalWrite(context, d, STEP_PINS[i], (gStepCoils && SEQ[ph][i]) ? HIGH : LOW);
+	writeCoils(context, d, gStepCoils);
 }
 
 // One audio frame of homing at start-up. The switch is pressed whenever the head is turned to its right, so:
@@ -352,6 +359,7 @@ static void stepperFrame(BelaContext* context, unsigned d)
 // change within HOME_SEARCH_MAX_DEG, homing gives up and the head goes back to where it started, which then
 // counts as straight ahead (as with HOMING_ENABLED = false).
 static void homeTo(int phase) { gHomePhase = phase; gHomePhaseStart = gStepPos; }
+static void endHoming() { gHoming = false; turnTo(0.f); rt_printf("%s", SLEEPS_MSG); }   // then the ritual can start
 
 static void homingFrame(BelaContext* context, unsigned d)
 {
@@ -369,30 +377,25 @@ static void homingFrame(BelaContext* context, unsigned d)
 	if(gHomePhase == HOME_CLEAR && !gHomePressed) homeTo(HOME_BACKOFF);
 	if(gHomePhase == HOME_BACKOFF && stepDeg(gStepPos - gHomePhaseStart) >= HOME_BACKOFF_DEG) homeTo(HOME_APPROACH);
 	if(gHomePhase == HOME_APPROACH && gHomePressed) {    // found the edge
-		gHoming = false;
 		long edge = lrintf(HOME_OFFSET_DEG * HALF_STEPS_PER_DEG);   // keep the coil phase continuous (within 4 half-steps)
 		long diff = ((gStepPos - edge) % 8 + 8) % 8; if(diff > 4) diff -= 8;
 		gStepPos = gStepTarget = edge + diff;
 		gStepCoils = false;
 		rt_printf("Homed: switch edge at %.1f deg. Turning to straight ahead.\n", HOME_OFFSET_DEG);
-		turnTo(0.f);
-		rt_printf("The Head sleeps. Feed it a token, then ask.\n");
+		endHoming();
 		return;
 	}
 	if(fabsf(stepDeg(gStepPos - gHomePhaseStart)) > HOME_SEARCH_MAX_DEG) {
-		gHoming = false;
 		rt_printf("HOMING FAILED: the switch never changed. Check its wiring and the cam. Going back to the start\n"
 		          "position, which counts as straight ahead (line the head up by hand next time).\n");
-		turnTo(0.f);
-		rt_printf("The Head sleeps. Feed it a token, then ask.\n");
+		endHoming();
 		return;
 	}
 	int dir = (gHomePhase == HOME_CLEAR || gHomePhase == HOME_BACKOFF) ? 1 : -1;   // + = head's left
 	float speed = gHomePhase == HOME_APPROACH ? HOME_SLOW_DEG_S : HOME_FAST_DEG_S;
 	gStepAcc += speed * HALF_STEPS_PER_DEG / gRate;
 	while(gStepAcc >= 1.f) { gStepPos += dir; gStepAcc -= 1.f; }
-	int ph = (int)(((gStepPos * STEP_DIRECTION) % 8 + 8) % 8);
-	for(int i = 0; i < 4; i++) digitalWrite(context, d, STEP_PINS[i], SEQ[ph][i] ? HIGH : LOW);
+	writeCoils(context, d, true);
 }
 
 // ------------------------------------------------------------------ listening
@@ -545,13 +548,13 @@ static void jawControl(int state, unsigned frames)
 // don't land together. Pulse lengths are latched at the start of each pulse so a change never cuts one short.
 static void servoPulses(BelaContext* context, unsigned d)
 {
-	unsigned jawPhase = (gServoPhase + gServoPeriod / 2) % gServoPeriod;
+	unsigned jawPhase = (gServoPhase + gWin / 2) % gWin;   // one pulse each every 20 ms
 	if(gServoPhase == 0) gLidPulse = fminf(LID_LIMIT_MAX_US, fmaxf(LID_LIMIT_MIN_US, gLidUs));
 	if(jawPhase == 0)    gJawPulse = fminf(JAW_LIMIT_MAX_US, fmaxf(JAW_LIMIT_MIN_US, gJawUs));
 	float lidT = gServoPhase * 1e6f / gRate, jawT = jawPhase * 1e6f / gRate;
 	digitalWrite(context, d, LID_PIN, lidT < gLidPulse ? HIGH : LOW);
 	digitalWrite(context, d, JAW_PIN, jawT < gJawPulse ? HIGH : LOW);
-	if(++gServoPhase >= gServoPeriod) gServoPhase = 0;
+	if(++gServoPhase >= gWin) gServoPhase = 0;
 }
 
 // ------------------------------------------------------------------ main loop
