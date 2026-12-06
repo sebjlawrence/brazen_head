@@ -56,8 +56,7 @@ While the laptop thinks, the head plays a slow brassy throb and its eyes pulse i
 | Path | What it is |
 |---|---|
 | **`render.cpp`** | **The final Bela code**: the full ritual, condensed. Copy it into a Bela project to run the head. |
-| `testing_render.cpp` | The testing and calibration version of the same ritual (30 Nov), with servo calibration modes, a no-token mode, the old button option and tuning printouts. **Rename it `render.cpp`** when putting it on the Bela. |
-| `bela/full_test/` | The 30 Nov ritual as a ready-to-run Bela project (same code as `testing_render.cpp`, already named `render.cpp`) |
+| `bela/full_test/` | The testing and calibration version of the ritual (30 Nov), as a Bela project: the full ritual plus servo calibration modes, a no-token mode, the old button option and tuning printouts |
 | `bela/brazen_head_turn/` | The same 30 Nov code, under its original project name |
 | `bela/stepper_test/` | Stepper check: direction, then ±30° and ±90° sweeps |
 | `bela/beam_test/` | Break-beam check: prints the token pin and how long each token blocked it |
@@ -125,7 +124,7 @@ The Whisper model downloads automatically the first time it listens. Re-run `pyt
 ## Bela setup
 
 1. Connect the Bela to the laptop over USB and open its IDE at http://bela.local (or http://192.168.7.2).
-2. Make a new project (e.g. `brazen_head`) and replace its `render.cpp` with this repo's **`render.cpp`** (drag the file into the IDE's file list, or paste it in). To use `testing_render.cpp`, rename it `render.cpp` first: the Bela only builds a file with that name.
+2. Make a new project (e.g. `brazen_head`) and replace its `render.cpp` with this repo's **`render.cpp`** (drag the file into the IDE's file list, or paste it in). For testing and calibration, use `bela/full_test/render.cpp` the same way. The Bela only builds a file called `render.cpp`.
 3. Check the Bela can reach the laptop. With the server running, type this in the IDE's console:
    `curl http://192.168.7.1:8000/health`
    It should print `{"ok": true, ...}`. If it doesn't, try `192.168.6.1`, and put the address that works in `SERVER` at the top of `render.cpp`.
@@ -248,7 +247,7 @@ Invoke-WebRequest http://localhost:8000/speak -Method Post -ContentType "applica
 
 ### On the Bela
 
-- **`testing_render.cpp`** (or the ready-to-run project `bela/full_test`) is the full ritual with its calibration and tuning setups, listed at the top of the file. The main ones:
+- **`bela/full_test`** is the full ritual with its calibration and tuning setups, all set near the top of its `render.cpp`. The main ones:
   - `CAL_MODE` 1 (slow sweep) or 2 (one step per token) with `CAL_SERVO` 0 (lids) or 1 (jaw), to find servo positions
   - `REQUIRE_TOKEN = false` to test the mics and server without tokens
   - `PRINT_LEVELS`, `JAW_PRINT` and `TIMING_DEBUG` printouts, for the speech thresholds, the lip-sync and the listen / think / speak / turn timeline
