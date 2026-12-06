@@ -3,7 +3,8 @@ import os
 from pathlib import Path
 
 # Your Obsidian vault. Read-only: nothing here is ever written to.
-VAULT = Path(os.environ.get("BRAZEN_VAULT", r"C:\Users\sebjl\DesEng_Vault"))
+# By default the folder DesEng_Vault in your home folder; set BRAZEN_VAULT to use another one.
+VAULT = Path(os.environ.get("BRAZEN_VAULT", Path.home() / "DesEng_Vault"))
 
 # Only folders under the vault listed here are indexed.
 INCLUDE_DIRS = ["Modules"]
@@ -80,5 +81,9 @@ LISTEN_START_TIMEOUT = 6     # give up if nobody starts speaking within this tim
 QUESTIONS_DIR = Path(__file__).parent / "heard"
 SAVE_QUESTIONS = 30
 
-SERVER_HOST = "0.0.0.0"    # listen on the network, not just this laptop
+SERVER_HOST = "0.0.0.0"    # listen on every network the laptop is on...
 SERVER_PORT = 8000
+# ...but only answer these addresses: the Bela over its USB cable (the laptop is 192.168.7.1 to it)
+# and this laptop itself. Anyone else on the same Wi-Fi is refused. If the Bela ever shows up at
+# another address (e.g. 192.168.6.2), the server prints "refused ..." with it: add it here.
+ALLOWED_CLIENTS = {"192.168.7.2", "127.0.0.1", "::1"}

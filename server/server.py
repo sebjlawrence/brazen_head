@@ -24,7 +24,6 @@ which unloads them and frees the GPU.
 """
 import json
 import random
-import socket
 import sys
 import threading
 import time
@@ -63,7 +62,18 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         print(f"  {self.client_address[0]}  {fmt % args}")
 
+    def _allowed(self):
+        """Only the Bela and this laptop may use the Head (see ALLOWED_CLIENTS in config.py)."""
+        if self.client_address[0] in config.ALLOWED_CLIENTS:
+            return True
+        print(f"  refused {self.client_address[0]} (not in ALLOWED_CLIENTS)")
+        self.close_connection = True
+        self._send(403, {"error": "forbidden"})
+        return False
+
     def do_GET(self):
+        if not self._allowed():
+            return
         if self.path.rstrip("/") in ("", "/health"):
             self._send(200, {"ok": True, **head.index.meta})
         else:
@@ -154,6 +164,8 @@ class Handler(BaseHTTPRequestHandler):
             "X-Notes": quote("; ".join(notes)), "X-Timings": json.dumps(timings)})
 
     def do_POST(self):
+        if not self._allowed():
+            return
         url = urlparse(self.path)
         if url.path.rstrip("/") == "/ritual":
             return self._ritual(parse_qs(url.query))
@@ -203,17 +215,6 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, r)
 
 
-def lan_ip():
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(("10.255.255.255", 1))
-        return s.getsockname()[0]
-    except OSError:
-        return "127.0.0.1"
-    finally:
-        s.close()
-
-
 def main():
     global head
     try:
@@ -243,7 +244,8 @@ def main():
 
     server = ThreadingHTTPServer((config.SERVER_HOST, config.SERVER_PORT), Handler)
     print(f"Listening on http://localhost:{config.SERVER_PORT}  "
-          f"(from the Bela: http://{lan_ip()}:{config.SERVER_PORT}/ritual)")
+          f"(from the Bela: http://192.168.7.1:{config.SERVER_PORT}/ritual)")
+    print(f"Only answering: {', '.join(sorted(config.ALLOWED_CLIENTS))}")
     print("Ctrl+C to stop and free the GPU.\n")
     try:
         server.serve_forever()

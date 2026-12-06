@@ -110,14 +110,14 @@ py -m venv .venv
 cd server
 pip install -r requirements.txt
 
-# 3. Point it at your vault: edit VAULT in server/config.py, then build the search index
+# 3. Build the search index (the vault is DesEng_Vault in your home folder; set BRAZEN_VAULT for another)
 python indexer.py
 
 # 4. Download the voice
 python -m piper.download_voices en_GB-alan-medium --download-dir voices
 
-# 5. Let the Bela reach the server (PowerShell as Administrator, once)
-New-NetFirewallRule -DisplayName "Brazen Head 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow
+# 5. Let the Bela, and only the Bela, reach the server (PowerShell as Administrator, once)
+New-NetFirewallRule -DisplayName "Brazen Head 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -RemoteAddress 192.168.7.2 -Action Allow
 ```
 
 Run all the Python commands from inside `server/`, with the virtual environment active: the index, voice, `heard/` folder and log all live there. The Whisper model downloads automatically the first time it listens. Re-run `python indexer.py` after editing notes; only changed chunks are re-embedded.
@@ -214,7 +214,8 @@ Invoke-WebRequest http://localhost:8000/speak -Method Post -ContentType "applica
 
 | Setting | Value | Meaning |
 |---|---|---|
-| `VAULT` | `C:\Users\sebjl\DesEng_Vault` | The Obsidian vault (read only; only `Modules/` is indexed) |
+| `VAULT` | `DesEng_Vault` in your home folder | The Obsidian vault (read only; only `Modules/` is indexed). Set the `BRAZEN_VAULT` environment variable to use another folder |
+| `ALLOWED_CLIENTS` | `192.168.7.2`, this laptop | The only addresses the server answers (see Security) |
 | `CHAT_MODEL` / `EMBED_MODEL` | `qwen3.5:4b` / `nomic-embed-text` | Ollama models (`phi4-mini` also works as a backup) |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Not `localhost`, which adds about 2 s per request on Windows (IPv6 first) |
 | `TOP_K`, `PASSAGE_MAX_WORDS` | 3, 250 | How much of the notes the model reads per question |
@@ -231,6 +232,15 @@ Invoke-WebRequest http://localhost:8000/speak -Method Post -ContentType "applica
 | `WHISPER_EXTRA_WORDS` | course jargon | Add any word Whisper keeps mishearing |
 | `SAVE_QUESTIONS` | 30 | How many recent questions are kept in `heard/` |
 | `SERVER_PORT` | 8000 | |
+
+### Security
+
+The server has no password, so it only answers the Bela and the laptop itself:
+
+- **In the code:** `ALLOWED_CLIENTS` in `server/config.py` lists the addresses it answers: the Bela over its USB cable (`192.168.7.2`) and the laptop (`127.0.0.1`). Anything else gets "403 forbidden", and the server window prints `refused` with the address.
+- **In Windows:** the firewall rule only lets `192.168.7.2` reach port 8000.
+
+So nobody else on the same Wi-Fi (a university or café network) can make the head speak or keep it busy. The USB addresses (`192.168.7.x`) only exist on the cable between the laptop and the Bela, so they're safe to publish here.
 
 ---
 
@@ -269,6 +279,7 @@ From inside `server/`, with the virtual environment active:
 | Symptom | Check |
 |---|---|
 | "Request failed" on the Bela | Server running inside its virtual environment? Firewall rule added? `curl http://192.168.7.1:8000/health` from the Bela |
+| The server prints "refused …" for the Bela | The Bela is at a different address: add it to `ALLOWED_CLIENTS` in `server/config.py` and to the firewall rule |
 | "No speech-to-text yet" / "No voice yet" | The server was started outside its virtual environment |
 | Answers take 20 s or more | Laptop on battery: plug it in and set "Best performance" |
 | The first answer is slow | A model is loading; the server warms both up at start, so wait for it to finish |
