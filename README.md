@@ -1,171 +1,169 @@
 # Brazen Head: Ghost in the Machine
 
-The software half of **the Brazen Head**, a talking brass oracle built for the Physical Computing module (Design Engineering, Imperial College London). Group 5: Sebastian Lawrence and Uthman Zakiuddin.
+The code for **the Brazen Head**, a talking brass oracle built for the Physical Computing module (Design Engineering, Imperial College London). Group 5: Sebastian Lawrence and Uthman Zakiuddin.
 
-You feed the head tokens and ask it a question out loud. It "chews", wakes, and answers in a deep, metallic voice. Then it gives away its secret: the answer was never oracular wisdom, just **your own course notes**. It runs a small local LLM that answers only from the student's Obsidian vault, and it says which note the answer came from.
+You feed the head a token and ask it a question out loud. It chews the token, opens its eyes, turns to face you and answers in a deep, metallic voice. Then it gives away its secret: the answer was never oracular wisdom, just **your own course notes**. A small local LLM answers only from an Obsidian vault of Design Engineering notes, and the head tells you which note the answer came from.
 
 > *Mystify, then demystify.* The head plays on the mystique around LLMs, then reveals that your own past work did the thinking.
 
-Everything runs **locally on one laptop**: no cloud, no API keys. The Bela inside the head handles the microphones, speaker, servos and LEDs, and talks to this server over Wi-Fi.
+Everything runs **locally**: no cloud, no API keys. A **Bela Gem Stereo** in the plinth runs the ritual (mics, token sensor, servos, stepper, eyes, speakers). A **laptop** connected over USB does the listening, thinking and speaking.
+
+---
+
+## The ritual
+
+| Step | What happens | How |
+|---|---|---|
+| **1 Feed** | Drop a token into the mouth | 3D-printed 22 × 3 mm token breaks an IR beam in the throat |
+| **2 Chew** | The jaw chews the token | MG90S servo, 2:1 lever, 4 chews in 1.5 s |
+| **3 Wake** | Eyelids open, eyes light | FS90 servo drives both lids; amber LEDs fade up |
+| **4 React** | The head turns to face your voice | 28BYJ-48 stepper, 16T → 72T gears (4.5:1); direction from the left/right mic loudness |
+| **5 Speak** | It answers, with the jaw following the voice | Answer length = **1 sentence per token** (1–6) |
+| **6 Reveal** | It names the note the answer came from, then sleeps | Lids close, eyes fade, jaw eases back to its gape, head returns to centre |
+
+While the laptop thinks, the head plays a slow brassy throb and its eyes pulse in time with it. If nobody asks a question within 20 s, it goes back to sleep and the tokens are lost. If the question isn't covered by the notes, it refuses and may point to the nearest note you did write.
 
 ---
 
 ## How it works
 
 ```
- visitor speaks
-      │
-      ▼
- ┌──────────┐   WAV    ┌──────────────────────────── laptop (this repo) ───────────────────────────┐
- │  Bela    │ ───────► │ /listen   faster-whisper (CPU) ─► text                                     │
- │ (mics,   │          │ /ask      hybrid search over the vault ─► top passages ─► qwen3.5:4b (GPU) │
- │ speaker, │ ◄─────── │           ─► verdict + answer ─► reveal ("…your note on Metal Casting")    │
- │ servos)  │   WAV    │ /speak    Piper TTS (CPU) + "brass" effect ─► WAV                          │
- └──────────┘          └────────────────────────────────────────────────────────────────────────────┘
+ visitor ──voice──► 2 mics ─┐
+ token ──IR beam───────────►│ Bela Gem Stereo                    laptop (this repo, server.py)
+                            │  records the question  ──WAV──►   /ritual
+                            │                                     1 Whisper: speech → text
+                            │  throb + pulsing eyes while waiting 2 hybrid search over the vault
+                            │                                     3 qwen3.5:4b: answer or refuse
+                            │  plays the answer      ◄──WAV──     4 Piper voice + brass effect
+                            │  jaw lip-syncs to it
+                            └► servos (jaw, lids), stepper (head turn), eye LEDs, amp + 2 speakers
 ```
 
-1. **Listen:** faster-whisper turns the question into text. It's given the note titles and a list of course jargon, so words like "Chvorinov" and "martensite" are spelled correctly.
-2. **Search:** the question is matched against ~750 chunks of the vault in two ways: by meaning (`nomic-embed-text` embeddings) and by exact keywords (BM25). The two rankings are merged with reciprocal rank fusion, and the top 3 passages go to the model.
-3. **Think:** `qwen3.5:4b` (via Ollama) first decides whether the passages actually answer the question. If they do, it answers in character, in plain spoken sentences with equations said in words. **One sentence per token fed**, up to 6.
-4. **Refuse:** if the notes don't cover it, the head says so ("The Head knows not…"). Sometimes it points to the nearest note you *did* write. A similarity threshold alone can't make this call: "How does a jet engine work?" scored higher than real questions because a note mentions turbine blades.
-5. **Reveal:** the code, not the model, names the note(s) the answer came from, so the source can never be made up.
-6. **Speak:** Piper (`en_GB-alan-medium`) speaks the answer slightly deeper, through a comb-filter "inside a brass head" effect, one sentence at a time.
+1. **Listen:** faster-whisper (`small.en`, on the CPU) turns the question into text. It's given the note titles and a list of course jargon, so words like "Chvorinov" and "martensite" are spelled correctly.
+2. **Search:** the question is matched against ~750 chunks of the vault in two ways, by meaning (`nomic-embed-text` embeddings) and by exact keywords (BM25). The rankings are merged with reciprocal rank fusion, and the top 3 passages go to the model.
+3. **Think:** `qwen3.5:4b` (via Ollama, on the GPU) first decides whether the passages actually answer the question. If they do, it answers in character, in plain spoken sentences with equations said in words. A similarity score alone couldn't make this call: "How does a jet engine work?" scored higher than real questions, because a note mentions turbine blades.
+4. **Reveal:** the code, not the model, names the note(s) the answer came from, so the source can't be made up.
+5. **Speak:** Piper (`en_GB-alan-medium`) speaks the answer about two semitones deeper, through a comb-filter "inside a brass head" effect.
 
-**Measured on an RTX PRO 500 (6 GB) laptop:** about **1.5 s** median from question text to finished answer. 12/12 on the test set: 6 answered from the right note, 6 off-topic questions refused.
+**Timing:** about **4–5 s** from the end of the question to the reply (listen ~1.7 s, think ~2 s, speak ~0.3 s). Test set: 12/12, with 6 answered from the right note and 6 off-topic questions refused.
 
 ---
 
-## Setup (Windows)
+## Repository
 
-**Needs:** Python 3.10+, [Ollama](https://ollama.com), an Obsidian vault of notes, and ideally an NVIDIA GPU with 6 GB or more.
+| Path | What it is |
+|---|---|
+| **`render.cpp`** | **The final Bela code**: the full ritual, condensed. Copy it into a Bela project to run the head. |
+| `testing_render.cpp` | The testing and calibration version of the same ritual (30 Nov), with servo calibration modes, a no-token mode, the old button option and tuning printouts. **Rename it `render.cpp`** when putting it on the Bela. |
+| `bela/brazen_head_turn/` | The 30 Nov ritual as a Bela project (same code as `testing_render.cpp`) |
+| `bela/stepper_test/` | Stepper check: direction, then ±30° and ±90° sweeps |
+| `bela/beam_test/` | Break-beam check: prints the token pin and how long each token blocked it |
+| `bela/brazen_head/` | The first Bela ritual (9 Nov): one mic, token button and eyes only |
+| `server.py` | The laptop server the Bela talks to |
+| `head.py` | The head's "mind": prompt, verdict, refusals, reveal, speech-safe text |
+| `vault_index.py`, `indexer.py`, `search.py` | Reading and chunking the vault, building the index, testing retrieval |
+| `listen.py` | Speech-to-text (faster-whisper), WAV decoding, resampling |
+| `voice.py`, `try_voices.py` | Piper voice, pitch and brass effect; voice audition |
+| `ask.py`, `talk.py` | Text and spoken testers that run on the laptop alone |
+| `config.py` | All server settings |
+| `questions.txt` | Test set: `question \| expected note` (`-` = should be refused) |
+
+Not committed (see `.gitignore`): `.venv/`, `index/` (rebuilt by `indexer.py`), `voices/` (downloaded), `samples/`, `heard/` (recent questions), `ritual_log.jsonl` (a log of every exchange).
+
+---
+
+## Hardware
+
+| Part | Bela pin | Notes |
+|---|---|---|
+| Stepper (28BYJ-48 + ULN2003) | D0–D3 | Head turn, limited to ±60° in code |
+| IR break-beam receiver | D9 | Token sensor; reads LOW while a token blocks the beam |
+| Eye LEDs | D10, D11 | Through 440 Ω each |
+| Eyelid servo (FS90) | D12 | 900 µs closed, 1525 µs open |
+| Jaw servo (MG90S) | D14 | 1700 µs closed, 1800–2100 µs moving, 1900 µs gape |
+| Two capsule mics | LINE IN L / R | Mixed for the question; their loudness difference steers the head |
+| PAM8403 amp + two 40 mm speakers | PHONES L | Same mono voice on both speakers |
+
+Power: the Bela runs from the laptop's USB. The servos, stepper and amp run from a separate 5 V board on its own wall charger, with a single ground link to the Bela. The full labelled circuit diagram is in the portfolio.
+
+---
+
+## Running it
+
+**Laptop (once):**
 
 ```powershell
-# 1. Models for Ollama
 ollama pull qwen3.5:4b
 ollama pull nomic-embed-text
-
-# 2. Python environment (in this folder)
 py -m venv .venv
-.venv\Scripts\Activate.ps1          # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-
-# 3. Point it at your vault: edit VAULT in config.py, then build the search index
-python indexer.py
-
-# 4. Download the voice (or try several with: python try_voices.py)
+python indexer.py                      # after setting VAULT in config.py
 python -m piper.download_voices en_GB-alan-medium --download-dir voices
+New-NetFirewallRule -DisplayName "Brazen Head 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow   # as Administrator
 ```
 
-The Whisper model (`base.en`, about 150 MB) downloads automatically the first time you listen.
+**Each time:**
+
+1. Plug the laptop into **mains power** (on battery the LLM can slow from ~2 s to ~25 s per answer).
+2. Start Ollama, then the server **inside its virtual environment**:
+   ```powershell
+   cd brazen_head_server
+   .\.venv\Scripts\Activate.ps1
+   python server.py
+   ```
+3. Connect the Bela over USB and open its IDE (http://bela.local). Check it can reach the laptop: `curl http://192.168.7.1:8000/health`.
+4. Turn the head to face straight ahead (it treats its start-up position as 0°).
+5. Run the project containing `render.cpp`, and wait a moment after it starts before feeding a token.
 
 ---
 
-## Using it
-
-| Command | What it does |
-|---|---|
-| `python indexer.py` | Build or update the search index from the vault. Re-run after editing notes; only changed chunks are re-embedded. `--dry-run` shows the chunking. |
-| `python search.py "what is chvorinov's rule"` | Test retrieval on its own. `--eval questions.txt` scores the whole test set. |
-| `python ask.py "question" -t 3` | Ask in text, as if 3 tokens were fed. `--debug` shows the passages and raw reply; `--speak` says it aloud; `--eval questions.txt` runs the full test set with timings. |
-| `python try_voices.py` | Hear candidate voices. `--pitch 1.0 0.9 0.85` compares how deep; `--no-brass` removes the effect. |
-| `python listen.py` | Say a question and see what Whisper heard. `--devices` lists microphones. `--save q.wav` keeps the recording. |
-| `python talk.py` | **The whole ritual on the laptop:** press Enter, ask aloud, hear the answer and the reveal. Reports the silence after you stop speaking (the gap the animation must cover). |
-| `python server.py` | Run the server the Bela talks to (see below). |
-
-### Test set
-
-`questions.txt` holds `question | expected note` lines. Use `-` for questions that **aren't** in the notes, to check that the head refuses them. Aim for 15–20 questions across all modules.
-
----
-
-## Server API (for the Bela / ESP32)
-
-`python server.py` loads all the models, then prints the address to call, e.g. `http://192.168.1.23:8000`. Allow Python on **private** networks when Windows Firewall asks. Ctrl+C stops it and frees the GPU.
+## Server API
 
 | Endpoint | Send | Get back |
 |---|---|---|
+| `POST /ritual?tokens=2&rate=44100` | WAV of the spoken question | WAV of the answer and reveal, in the head's voice. Headers: `X-Heard`, `X-Notes`, `X-Answerable`, `X-Timings` |
 | `GET /health` | | `{"ok": true, "notes": 158, "chunks": 745, ...}` |
-| `POST /listen` | the question as a WAV file (any sample rate, mono or stereo) | `{"text": "...", "audio_seconds": 2.3, "transcribe_s": 0.6}` |
-| `POST /ask` | `{"question": "...", "tokens": 3}` (tokens optional: defaults to `DEFAULT_TOKENS`) | `{"answerable": true, "answer": "...", "reveal": "...", "sources": [...], "timings": {...}}` |
-| `POST /speak` | `{"text": "..."}` | `audio/wav`, the head's voice |
+| `POST /listen` | WAV | `{"text": "...", "audio_seconds": 2.3, "transcribe_s": 0.6}` |
+| `POST /ask` | `{"question": "...", "tokens": 3}` | `{"answerable": true, "answer": "...", "reveal": "...", "sources": [...], "timings": {...}}` |
+| `POST /speak` | `{"text": "..."}` | WAV |
 
-One visitor = `/listen` → `/ask` → `/speak` for the answer, then `/speak` for the reveal (the reveal is empty when the head refuses). Questions are handled one at a time.
+The Bela only uses `/ritual`; the others are for testing. If nothing was heard, `/ritual` replies with a spoken "Speak up, mortal". Questions are handled one at a time, and the models stay loaded until the server is stopped with Ctrl+C.
 
-PowerShell examples:
+### Main settings (`config.py`)
 
-```powershell
-Invoke-RestMethod http://localhost:8000/ask -Method Post -ContentType "application/json" `
-    -Body '{"question": "what is chvorinov''s rule", "tokens": 2}'
-Invoke-RestMethod http://localhost:8000/listen -Method Post -ContentType "audio/wav" -InFile q.wav
-Invoke-WebRequest http://localhost:8000/speak -Method Post -ContentType "application/json" `
-    -Body '{"text": "The Head knows not."}' -OutFile reply.wav
-```
-
----
-
-## Settings (`config.py`)
-
-| Setting | Now | Meaning |
+| Setting | Value | Meaning |
 |---|---|---|
-| `VAULT` | `C:\Users\sebjl\DesEng_Vault` | The Obsidian vault (read-only; only `Modules/` is indexed) |
 | `CHAT_MODEL` / `EMBED_MODEL` | `qwen3.5:4b` / `nomic-embed-text` | Ollama models |
 | `TOP_K`, `PASSAGE_MAX_WORDS` | 3, 250 | How much of the notes the model reads per question |
-| `TEMPERATURE` | 0.2 | Lower = closer to the notes' wording (better for formulas) |
-| `SIMILARITY_FLOOR` | 0.40 | Below this, the question is treated as nonsense without asking the model |
+| `TEMPERATURE` | 0.2 | Kept low so formulas stay close to the notes |
+| `SIMILARITY_FLOOR` | 0.40 | Below this, a question is refused without asking the model |
 | `HINT_MIN_SIMILARITY` | 0.55 | A refusal only suggests a related note above this |
-| `DEFAULT_TOKENS` | 2 | **Placeholder** token count until the break-beam counts real tokens |
-| `SENTENCES_PER_TOKEN`, `MIN_/MAX_SENTENCES` | 1, 1, 6 | Answer length per token fed |
-| `VOICE_MODEL` | `voices/en_GB-alan-medium.onnx` | Piper voice |
-| `VOICE_PITCH` | 0.9 | Deeper voice (about 2 semitones down); pace is kept the same |
-| `VOICE_LENGTH_SCALE`, `VOICE_SENTENCE_PAUSE` | 1.0, 0.3 s | Speaking pace |
-| `VOICE_BRASS` | 0.6 | Metallic effect strength (0 = off, e.g. if the Bela adds its own) |
-| `WHISPER_MODEL` | `base.en` | `tiny.en` faster, `small.en` more accurate |
-| `WHISPER_EXTRA_WORDS` | course jargon | Add any word Whisper keeps mishearing |
-| `LISTEN_SILENCE_SECONDS`, `LISTEN_MAX_SECONDS` | 1.2, 8 | When laptop-mic recording stops |
-| `SERVER_PORT` | 8000 | |
-
-**Models stay loaded only while the server runs:** every request asks Ollama to keep the model loaded (`keep_alive: -1`), and Ctrl+C unloads it. Don't set `OLLAMA_KEEP_ALIVE` globally.
+| `SENTENCES_PER_TOKEN`, `MAX_SENTENCES` | 1, 6 | Answer length per token |
+| `VOICE_PITCH`, `VOICE_BRASS` | 0.9, 0.6 | Deeper voice; strength of the metallic effect |
+| `WHISPER_MODEL` | `small.en` | Speech-to-text model |
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | `localhost` adds about 2 s per request on Windows (IPv6 first) |
 
 ---
+
+## Testing and calibration
+
+- **Laptop only:** `python ask.py "question" -t 3` (text), `python talk.py` (spoken, with the laptop mic), `python ask.py --eval questions.txt` (whole test set with timings).
+- **Bela:** `testing_render.cpp` has the calibration and tuning setups, listed at the top of the file: servo sweep and step modes, a no-token mode, mic level, lip-sync and timing printouts, and the head-turn settings. `bela/stepper_test` and `bela/beam_test` check the stepper and break-beam on their own.
 
 ## Troubleshooting
 
-- **Every step takes ~2 s longer than expected:** use `http://127.0.0.1:11434`, not `localhost`. On Windows, `localhost` tries IPv6 first and stalls (already set in `config.py`).
-- **The first question is slow:** that's a model loading. The server and `ask.py` warm both models up at start.
-- **`ollama ps` doesn't show 100% GPU:** close other GPU-heavy apps and don't raise the context above 4096 on a 6 GB card.
-- **"Heard nothing" / wrong mic:** `python listen.py --devices`, then set `LISTEN_DEVICE` in `listen.py`.
-- **A formula comes out garbled:** lower `TEMPERATURE` further, or make that note's wording clearer.
-- **The Bela can't reach the server:** check the firewall prompt was allowed on private networks, and that both are on the same network. The laptop's own hotspot is the most reliable option at a demo.
-
----
-
-## Files
-
-| File | Role |
+| Symptom | Check |
 |---|---|
-| `config.py` | All settings |
-| `vault_index.py` | Reading notes, chunking at bold headers, embeddings, hybrid search |
-| `indexer.py`, `search.py` | Build the index; test retrieval |
-| `head.py` | The head's "mind": prompt, verdict, refusals, reveal, speech-safe text |
-| `voice.py`, `try_voices.py` | Piper TTS, pitch and brass effect; voice audition |
-| `listen.py` | faster-whisper STT, WAV decoding, laptop-mic recording |
-| `ask.py`, `talk.py` | Text and spoken testers |
-| `server.py` | HTTP API for the Bela |
-| `questions.txt` | Test set |
-
-Not committed (see `.gitignore`): `.venv/`, `index/` (rebuilt by `indexer.py`), `voices/` (downloaded), `samples/`.
+| "Request failed" on the Bela | Server running in its virtual environment? Firewall rule added? `curl http://192.168.7.1:8000/health` from the Bela |
+| Answers take 20 s or more | Laptop on battery: plug it in and set Windows to "Best performance" |
+| No token detected | Beam lenses lined up through the chute holes? `bela/beam_test` should read 1 with the chute empty and 0 while a token blocks it |
+| Crackle or squeal from the speakers | More than one ground link between the Bela and the power board, or both on the laptop's USB |
+| Head turns the wrong way | Flip `STEP_DIRECTION` |
+| Head turns too far or not enough | Tune `TURN_DEG_PER_DB` (and `RIGHT_TRIM_DB` so a voice from straight ahead reads "in front") |
 
 ---
 
-## Status and next steps
+## Credits
 
-- [x] Retrieval, answering, refusals and reveal (tested with real models)
-- [x] Voice (Piper) and listening (Whisper); full spoken loop working on the laptop
-- [ ] Ritual protocol with the hardware: idle → tokens → chew → wake → listen → think → speak → reveal → sleep
-- [x] A single `/ritual` endpoint (audio + token count in, answer + reveal audio out) and a log of every exchange (`ritual_log.jsonl`); Bela project in `bela/`
-- [ ] Wi-Fi test from an ESP32, then the Bela: recording, playback, jaw lip-sync, break-beam token count, head turn
-- [ ] Demo reliability: start-up script, in-character fallback if the server is slow, laptop hotspot
-
-## Built with
-
-[Ollama](https://ollama.com) · [Qwen3.5](https://ollama.com/library/qwen3.5) · [nomic-embed-text](https://ollama.com/library/nomic-embed-text) · [Piper](https://github.com/OHF-Voice/piper1-gpl) · [faster-whisper](https://github.com/SYSTRAN/faster-whisper)
+Built with [Ollama](https://ollama.com), [Qwen3.5](https://ollama.com/library/qwen3.5), [nomic-embed-text](https://ollama.com/library/nomic-embed-text), [Piper](https://github.com/OHF-Voice/piper1-gpl), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and [Bela](https://bela.io). The knowledge base comes from [deseng-brain-public](https://github.com/sebjlawrence/deseng-brain-public). Code written with help from Claude (Anthropic).
