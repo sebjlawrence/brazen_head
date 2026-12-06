@@ -61,17 +61,19 @@ While the laptop thinks, the head plays a slow brassy throb and its eyes pulse i
 | `bela/stepper_test/` | Stepper check: direction, then ±30° and ±90° sweeps |
 | `bela/beam_test/` | Break-beam check: prints the token pin and how long each token blocked it |
 | `bela/brazen_head/` | The first Bela ritual (9 Nov): one mic, token button and eyes only |
-| `server.py` | The laptop server the Bela talks to |
-| `head.py` | The head's "mind": prompt, verdict, refusals, reveal, speech-safe text |
-| `vault_index.py` | Reading notes, chunking at bold headers, embeddings, hybrid search |
-| `indexer.py`, `search.py` | Build the index; test retrieval |
-| `listen.py` | Speech-to-text (faster-whisper), WAV decoding, resampling, laptop-mic recording |
-| `voice.py`, `try_voices.py` | Piper voice, pitch and brass effect; voice audition |
-| `ask.py`, `talk.py` | Text and spoken testers that run on the laptop alone |
-| `config.py` | All server settings |
-| `questions.txt` | Test set |
+| **`server/`** | **The laptop server and its tools** (run everything from inside this folder): |
+| `server/server.py` | The server the Bela talks to |
+| `server/head.py` | The head's "mind": prompt, verdict, refusals, reveal, speech-safe text |
+| `server/vault_index.py` | Reading notes, chunking at bold headers, embeddings, hybrid search |
+| `server/indexer.py`, `server/search.py` | Build the index; test retrieval |
+| `server/listen.py` | Speech-to-text (faster-whisper), WAV decoding, resampling, laptop-mic recording |
+| `server/voice.py`, `server/try_voices.py` | Piper voice, pitch and brass effect; voice audition |
+| `server/ask.py`, `server/talk.py` | Text and spoken testers that run on the laptop alone |
+| `server/config.py` | All server settings |
+| `server/questions.txt` | Test set |
+| `server/requirements.txt` | Python packages |
 
-Not committed (see `.gitignore`): `.venv/`, `index/` (rebuilt by `indexer.py`), `voices/` (downloaded), `samples/`, `heard/` (the newest 30 questions as WAVs), `ritual_log.jsonl` (every exchange: what was heard, the answer, the notes used, timings).
+Not committed (see `.gitignore`): `.venv/` (at the top of the folder), and inside `server/`: `index/` (rebuilt by `indexer.py`), `voices/` (downloaded), `samples/`, `heard/` (the newest 30 questions as WAVs), `ritual_log.jsonl` (every exchange: what was heard, the answer, the notes used, timings).
 
 ---
 
@@ -102,12 +104,13 @@ Not committed (see `.gitignore`): `.venv/`, `index/` (rebuilt by `indexer.py`), 
 ollama pull qwen3.5:4b
 ollama pull nomic-embed-text
 
-# 2. Python environment (in this folder)
+# 2. Python environment (made at the top of the repo, then work inside server/)
 py -m venv .venv
 .venv\Scripts\Activate.ps1          # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+cd server
 pip install -r requirements.txt
 
-# 3. Point it at your vault: edit VAULT in config.py, then build the search index
+# 3. Point it at your vault: edit VAULT in server/config.py, then build the search index
 python indexer.py
 
 # 4. Download the voice
@@ -117,7 +120,7 @@ python -m piper.download_voices en_GB-alan-medium --download-dir voices
 New-NetFirewallRule -DisplayName "Brazen Head 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow
 ```
 
-The Whisper model downloads automatically the first time it listens. Re-run `python indexer.py` after editing notes; only changed chunks are re-embedded.
+Run all the Python commands from inside `server/`, with the virtual environment active: the index, voice, `heard/` folder and log all live there. The Whisper model downloads automatically the first time it listens. Re-run `python indexer.py` after editing notes; only changed chunks are re-embedded.
 
 ---
 
@@ -140,6 +143,7 @@ Edits made in the Bela IDE are saved on the Bela, not on the laptop: copy any ch
    ```powershell
    cd brazen_head_server
    .\.venv\Scripts\Activate.ps1
+   cd server
    python server.py
    ```
    Wait until it has loaded the models and prints the address it's listening on.
@@ -206,7 +210,7 @@ Invoke-WebRequest http://localhost:8000/speak -Method Post -ContentType "applica
     -Body '{"text": "The Head knows not."}' -OutFile reply.wav
 ```
 
-### Settings (`config.py`)
+### Settings (`server/config.py`)
 
 | Setting | Value | Meaning |
 |---|---|---|
@@ -234,6 +238,8 @@ Invoke-WebRequest http://localhost:8000/speak -Method Post -ContentType "applica
 
 ### On the laptop alone
 
+From inside `server/`, with the virtual environment active:
+
 | Command | What it does |
 |---|---|
 | `python indexer.py` | Build or update the index. `--dry-run` shows the chunking; `--rebuild` re-embeds everything |
@@ -243,7 +249,7 @@ Invoke-WebRequest http://localhost:8000/speak -Method Post -ContentType "applica
 | `python listen.py` | Say a question and see what Whisper heard. `--devices` lists microphones; `--file q.wav` transcribes a file |
 | `python try_voices.py` | Hear candidate voices. `--pitch 1.0 0.9 0.85` compares depths; `--no-brass` removes the effect |
 
-**Test set:** `questions.txt` holds `question | expected note` lines, with `-` for questions that aren't in the notes and should be refused.
+**Test set:** `server/questions.txt` holds `question | expected note` lines, with `-` for questions that aren't in the notes and should be refused.
 
 ### On the Bela
 
