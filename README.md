@@ -55,7 +55,7 @@ While the laptop thinks, the head plays a slow brassy throb and its eyes pulse i
 
 | Path | What it is |
 |---|---|
-| **`bela/final/`** | **The final Bela code**: the full ritual with the head turn. Copy its `render.cpp` into a Bela project to run the head. |
+| **`bela/final/`** | **The final Bela code**: the full ritual with the head turn, condensed from `full_test` (same behaviour and tuned values, without the test setups). Copy its `render.cpp` into a Bela project to run the head. |
 | `bela/full_test/` | The testing and calibration version of the ritual (30 Nov), as a Bela project: the full ritual plus servo calibration modes, a no-token mode, the old button option and tuning printouts |
 | `bela/brazen_head_turn/` | The same 30 Nov code, under its original project name |
 | `bela/stepper_test/` | Stepper check: direction, then ±30° and ±90° sweeps |
