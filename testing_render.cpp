@@ -1,5 +1,45 @@
 /*
- * Brazen Head - FULL RITUAL with eyelids and jaw (29 Nov 2026).
+ * ==================================================================================================
+ * testing_render.cpp: TESTING AND CALIBRATION VERSION of the Brazen Head ritual (30 Nov 2026)
+ *
+ * TO RUN IT: copy this file into a Bela project and RENAME IT render.cpp (Bela only builds render.cpp).
+ * (The same file is also kept as bela/brazen_head_turn/render.cpp.)
+ *
+ * This is the full working ritual (token -> chew -> wake -> head turns to the voice -> answer with
+ * lip-sync -> reveal -> sleep) plus the setups used to calibrate and test it. All of them are settings
+ * near the top of the file: change one, rebuild, and watch the Bela console.
+ *
+ *   Servo calibration
+ *     CAL_MODE      0 = full ritual (normal use), 1 = slow sweep, 2 = one step per button press / token
+ *     CAL_SERVO     which servo modes 1 and 2 move: 0 = eyelids, 1 = jaw (no ritual, no laptop needed)
+ *     LID_/JAW_SWEEP_MIN_US, _MAX_US, SWEEP_SECONDS, STEP_US   the calibration ranges and speeds
+ *   Token sensor
+ *     REQUIRE_TOKEN       false = always listening, no token needed (for testing the mics and server)
+ *     TOKEN_ACTIVE_HIGH   false = IR break-beam, true = the old push-button stand-in
+ *     TOKEN_ARM_SECONDS, TOKEN_MIN_PULSE_SECONDS, TOKEN_LOCKOUT_SECONDS   token detection timing
+ *   Head turn
+ *     STEP_DIRECTION, TURN_DEG_PER_DB, TURN_MAX_DEG, TURN_MAX_DEG_S, MICS_TURN_WITH_HEAD
+ *     RIGHT_TRIM_DB   balances the two mics (speak from straight in front; the console should say "in front")
+ *   Console printouts (for tuning)
+ *     PRINT_LEVELS   mic levels and the token pin twice a second (to set the speech thresholds)
+ *     JAW_PRINT      voice loudness and jaw pulse while answering (to tune JAW_GATE_DB / JAW_FULL_DB)
+ *     TIMING_DEBUG   a [t=...] timeline for each question: listen / think / speak and the head turn
+ *   Other switches: MIX_MICS, BOTH_SPEAKERS, THINKING_HUM, LEDS_PULSE, LID_RELAX_CLOSED, INPUT_BOOST
+ * ==================================================================================================
+ */
+/*
+ * Brazen Head - FULL RITUAL with eyelids, jaw and HEAD TURN (30 Nov 2026).
+ *   token -> jaw chews -> THEN eyelids open and eyes light -> visitor asks
+ *   -> the head turns to face the voice (left/right loudness of the two mics), during the thinking throb
+ *   -> answer (jaw follows the voice) -> eyelids close, jaw eases to its gape -> head turns back to centre.
+ *
+ * Head turn (28BYJ-48 + ULN2003): IN1-IN4 -> D0-D3, ULN2003 + / - -> power board 5V / GND.
+ *   NO HOMING SWITCH YET: turn the head to straight ahead by hand before starting the project.
+ *   Wherever it is at start-up counts as 0 degrees. Positive = the head turns to ITS LEFT
+ *   (set STEP_DIRECTION to the value that worked in stepper_test).
+ *   One mover at a time: the head never turns while the jaw chews, and the answer waits until a turn ends.
+ *
+ * (previous version: 29 Nov, eyelids and jaw only)
  *   token -> jaw chews, eyelids open, eyes light -> mics -> laptop/LLM -> answer (jaw follows the voice)
  *   -> eyelids close, jaw eases back to its gape.
  *
@@ -75,7 +115,11 @@ static const int    PORT            = 8000;
 static const bool   REQUIRE_TOKEN   = true;   // false = always listening, eyes light when you start speaking
 static const unsigned TOKEN_PIN     = 9;      // digital input for the token button / break-beam (D9)
 static const bool   TOKEN_ACTIVE_HIGH = false; // false: break-beam (LOW while a token blocks it). true: the old button
-static const float  TOKEN_DEBOUNCE_SECONDS = 0.003f; // a falling token blocks the beam for only ~20-50 ms (button: 0.02)
+static const float  TOKEN_ARM_SECONDS = 0.5f; // after start-up, no tokens until the pin has read "clear" this long.
+                                              // (The Bela reads D9 as 0 for about the first second after Run, which
+                                              // looked like a token to the old code.)
+static const float  TOKEN_MIN_PULSE_SECONDS = 0.0002f; // a blocked beam this short (0.2 ms, ~9 samples) counts as a token
+static const float  TOKEN_LOCKOUT_SECONDS = 0.15f;     // after a token, ignore the pin this long (no double counts) // a falling token blocks the beam for only ~20-50 ms (button: 0.02)
 static const float  AWAKE_SECONDS   = 20.0f;  // fed but nobody speaks: the head goes back to sleep (tokens lost)
 static const int    DEFAULT_TOKENS  = 2;      // tokens sent when REQUIRE_TOKEN is false
 static const unsigned MIC_CHANNELS[] = {0, 1}; // audio inputs: left ear (LINE IN L), right ear (LINE IN R)
@@ -138,6 +182,24 @@ static const float  JAW_GATE_DB     = -40.f;  // voice quieter than this: jaw at
 static const float  JAW_FULL_DB     = -14.f;  // voice this loud: jaw at JAW_OPEN_US
 static const bool   JAW_PRINT       = true;   // print voice dB + jaw pulse twice a second while answering
 static const float  JAW_SWEEP_MIN_US = 1700.f, JAW_SWEEP_MAX_US = 2350.f;  // calibration range
+// --- head turn (28BYJ-48 + ULN2003, 16T -> 72T; no homing switch yet) ---
+static const bool   HEAD_TURN       = true;   // false = the head stays still (everything else unchanged)
+static const unsigned STEP_PINS[4]  = {0, 1, 2, 3}; // D0-D3 -> ULN2003 IN1-IN4
+static const int    STEP_DIRECTION  = 1;      // the value that worked in stepper_test (+ = head turns to ITS LEFT)
+static const float  HALF_STEPS_PER_DEG = 4076.f * 4.5f / 360.f;   // about 50.95
+static const float  TURN_MAX_DEG_S  = 12.f;   // cruise speed at the head (stepper_test used 8: drop to that if it skips)
+static const float  TURN_MIN_DEG_S  = 2.f;    // start/stop speed
+static const float  TURN_RAMP_DEG   = 4.f;    // speeds up / slows down over this many degrees
+static const float  TURN_LIMIT_DEG  = 115.f;  // software limit (hard stops at about +/-122)
+static const float  TURN_MAX_DEG    = 60.f;   // never faces further round than this
+static const float  TURN_DEG_PER_DB = 10.f;   // L-R balance -> degrees. Tune: ask from ~45 deg to one side and
+                                              // adjust until the head ends up facing you
+static const bool   MICS_TURN_WITH_HEAD = true; // true: mics are in the head (it turns BY the balance, so a second
+                                              // question corrects the first). false: mics fixed in the plinth
+                                              // (it turns TO the angle the balance gives)
+static const bool   TIMING_DEBUG    = true;   // print a timeline for each question: [t=...] seconds after the question ended
+static const bool   TURN_HOME_WHEN_ASLEEP = true;  // back to straight ahead after the ritual
+static const float  TURN_HOME_DELAY_SECONDS = 2.5f; // ...once the lids and jaw have settled
 static const float  JAW_LIMIT_MIN_US = 1700.f, JAW_LIMIT_MAX_US = 2350.f;  // never sent outside these
 
 // ------------------------------------------------------------------ state
@@ -146,7 +208,7 @@ static std::atomic<int> gState(LISTENING);   // set to DORMANT in setup() when R
 static std::atomic<int> gTokens(0);          // fed and not yet spent
 static int gQuestionTokens = 0;              // tokens spent on the question being answered
 static unsigned gAwakeFrames = 0;            // how long the head has been awake without hearing a question
-static bool gTokenHigh = false; static unsigned gTokenStable = 0;   // debounce
+// (old debounce state removed: see readToken)
 static std::atomic<bool> gStop(false);
 static std::thread gWorker;
 
@@ -168,6 +230,8 @@ static float gBalanceDb = 0;          // last question's left/right balance: + =
 static float gThrobP1 = 0, gThrobP2 = 0, gThrobLfo = 0, gThrobGain = 0;   // thinking sound
 static float gSwell = 0;                  // 0..1, the slow swell shared by the throb and the eye LEDs
 static int gTokenRaw = -1;                // last raw reading of the token pin (for the debug print)
+static bool gTokenArmed = false; static unsigned gTokenClearFrames = 0;   // start-up arming
+static unsigned gTokenPulse = 0, gTokenLock = 0;   // current blocked-beam length, lockout after a token
 static float gLedLevel = 0;               // 0..1, eye brightness (linear fades)
 static float gPulseDepth = 0;             // 0..1, how much the eyes throb (only while thinking)
 static unsigned gPwmCount = 0;            // software PWM so the LEDs can fade (64 steps, ~690 Hz: no flicker)
@@ -183,6 +247,19 @@ static float gVoiceMeanSq = 0, gVoiceOpen = 0;   // lip-sync envelope (0..1 open
 static float gVoiceEnvCoef = 0, gJawAttCoef = 0, gJawRelCoef = 0;
 static float gVoiceDb = -100;             // for the debug print
 static unsigned gJawPrintFrames = 0;
+// head turn
+static const int SEQ[8][4] = { {1,0,0,0},{1,1,0,0},{0,1,0,0},{0,1,1,0},{0,0,1,0},{0,0,1,1},{0,0,0,1},{1,0,0,1} };
+static long gStepPos = 0, gStepStart = 0, gStepTarget = 0;   // half-steps from the start-up position
+static float gStepAcc = 0;
+static bool gStepCoils = false;           // true while turning (coils off when still, so the motor stays cool)
+static bool gTurnPending = false; static float gPendingTurnDeg = 0;
+static bool gAwakeReady = false;          // the chew after waking has finished: lids and eyes may open
+static unsigned gAsleepFrames = 0;
+// timing debug (audio frames since start; t = 0 when the visitor stops speaking)
+static std::atomic<unsigned long long> gClock(0);
+static unsigned long long gQEnd = 0, gTurnStartClock = 0, gPlayReadyClock = 0;
+static bool gPlayStarted = false, gPlayReadySeen = false;
+static float tSince() { return (float)((double)(gClock - gQEnd) / gRate); }
 
 // ------------------------------------------------------------------ WAV helpers (worker thread)
 static void put16(FILE* f, uint16_t v) { fputc(v & 255, f); fputc(v >> 8, f); }
@@ -265,6 +342,7 @@ static void worker()
 		printf("Asking the laptop (%.1f s of audio, %d token%s)...\n", gRecLen / gRate,
 		       gQuestionTokens, gQuestionTokens == 1 ? "" : "s");
 		auto t0 = std::chrono::steady_clock::now();
+		if(TIMING_DEBUG) printf("[t=%.2f] Sending the question to the laptop\n", tSince());
 		bool ok = writeWav("/tmp/bh_question.wav", gRec.data(), gRecLen, (unsigned)gRate);
 		if(ok) {
 			char cmd[512];
@@ -281,6 +359,11 @@ static void worker()
 			printf("Heard:  \"%s\"\n", headerValue("/tmp/bh_headers.txt", "X-Heard").c_str());
 			printf("Notes:  %s\n", headerValue("/tmp/bh_headers.txt", "X-Notes").c_str());
 			printf("Reply after %.2f s, %.1f s of speech. Speaking...\n", secs, frames / gRate);
+			if(TIMING_DEBUG) {
+				printf("[t=%.2f] Reply received: the laptop took %.2f s\n", tSince(), secs);
+				std::string tm = headerValue("/tmp/bh_headers.txt", "X-Timings");
+				if(!tm.empty()) printf("         server timings (listen / think / speak): %s\n", tm.c_str());
+			}
 			gPlayPos = 0;
 			gPlayLen = frames;
 			gState = PLAYING;
@@ -327,6 +410,12 @@ bool setup(BelaContext* context, void*)
 		if(pin >= context->digitalChannels) { printf("Servo pin %u doesn't exist\n", pin); return false; }
 		pinMode(context, 0, pin, OUTPUT);
 	}
+	if(HEAD_TURN) {
+		for(unsigned pin : STEP_PINS) {
+			if(pin >= context->digitalChannels) { printf("Stepper pin %u doesn't exist\n", pin); return false; }
+			pinMode(context, 0, pin, OUTPUT);
+		}
+	}
 	gServoPeriod = (unsigned)(gRate * 0.02f);
 	gVoiceEnvCoef = expf(-1.f / (JAW_ENV_SECONDS * gRate));
 	float blockRate = gRate / context->audioFrames;
@@ -343,12 +432,55 @@ bool setup(BelaContext* context, void*)
 	printf("Lids: closed %.0f us, open %.0f us (pin D%u)\n", LID_CLOSED_US, LID_OPEN_US, LID_PIN);
 	printf("Jaw: closed %.0f us, moves %.0f-%.0f us, gape %.0f us (pin D%u)\n",
 	       JAW_CLOSED_US, JAW_MOVE_MIN_US, JAW_OPEN_US, JAW_GAPE_US, JAW_PIN);
+	if(HEAD_TURN) printf("Head turn ON: it assumes the head is STRAIGHT AHEAD now. Up to %.0f deg each way, %.0f deg per dB, mics %s.\n",
+	                     TURN_MAX_DEG, TURN_DEG_PER_DB, MICS_TURN_WITH_HEAD ? "in the head" : "in the plinth");
 	gWorker = std::thread(worker);
 	printf("Brazen Head: %.0f Hz, %u ear%s (%s), %u output%s, server http://%s:%d.\n", gRate, gNumMics,
 	       gNumMics == 1 ? "" : "s", gNumMics == 2 && MIX_MICS ? "mixed" : "left only",
 	       context->audioOutChannels, context->audioOutChannels == 1 ? "" : "s", SERVER, PORT);
 	printf(REQUIRE_TOKEN ? "The Head sleeps. Feed it a token (pin %u), then ask.\n" : "Speak after 1 s.\n", TOKEN_PIN);
 	return true;
+}
+
+static float stepDeg(long s) { return s / HALF_STEPS_PER_DEG; }
+
+static void turnTo(float deg)
+{
+	deg = fmaxf(-TURN_LIMIT_DEG, fminf(TURN_LIMIT_DEG, deg));
+	long t = lrintf(deg * HALF_STEPS_PER_DEG);
+	if(t == gStepPos && !gStepCoils) return;
+	gStepStart = gStepPos; gStepTarget = t; gStepAcc = 0;
+	gStepCoils = t != gStepPos;
+	if(gStepCoils) {
+		gTurnStartClock = gClock;
+		if(TIMING_DEBUG && gState != DORMANT) rt_printf("[t=%.2f] Turning from %.0f to %.0f deg (%.0f deg to go, about %.1f s)\n",
+		    tSince(), stepDeg(gStepPos), deg, fabsf(deg - stepDeg(gStepPos)), fabsf(deg - stepDeg(gStepPos)) / TURN_MAX_DEG_S + 0.6f);
+		else rt_printf("Turning from %.0f to %.0f deg\n", stepDeg(gStepPos), deg);
+	}
+}
+
+// One audio frame of the stepper: ramped half-steps toward gStepTarget, coils off when there.
+// Holds still (coils on) while the jaw chews: one mover at a time.
+static void stepperFrame(BelaContext* context, unsigned d)
+{
+	if(gStepCoils && gChewFrames == 0) {
+		float done = fabsf(stepDeg(gStepPos - gStepStart)), toGo = fabsf(stepDeg(gStepTarget - gStepPos));
+		float span = TURN_MAX_DEG_S - TURN_MIN_DEG_S;
+		float v = fminf(TURN_MAX_DEG_S, fminf(TURN_MIN_DEG_S + span * done / TURN_RAMP_DEG,
+		                                      TURN_MIN_DEG_S + span * toGo / TURN_RAMP_DEG));
+		gStepAcc += v * HALF_STEPS_PER_DEG / gRate;
+		while(gStepAcc >= 1.f && gStepPos != gStepTarget) { gStepPos += gStepTarget > gStepPos ? 1 : -1; gStepAcc -= 1.f; }
+		if(gStepPos == gStepTarget) {
+			gStepCoils = false;
+			float took = (float)((double)(gClock - gTurnStartClock) / gRate);
+			if(TIMING_DEBUG && gState != DORMANT) rt_printf("[t=%.2f] Head at %.1f deg (turn took %.2f s)\n", tSince(), stepDeg(gStepPos), took);
+			else rt_printf("Head at %.1f deg (turn took %.2f s)\n", stepDeg(gStepPos), took);
+		}
+	}
+	if(context->digitalFrames) {
+		int ph = (int)(((gStepPos * STEP_DIRECTION) % 8 + 8) % 8);
+		for(int i = 0; i < 4; i++) digitalWrite(context, d, STEP_PINS[i], (gStepCoils && SEQ[ph][i]) ? HIGH : LOW);
+	}
 }
 
 static void startRecording()
@@ -390,10 +522,18 @@ static void endWindow()
 					const char* side = gBalanceDb > BALANCE_DEADBAND_DB ? "left" :
 					                   gBalanceDb < -BALANCE_DEADBAND_DB ? "right" : "in front";
 					rt_printf("Voice from the %s (L-R %+.1f dB)\n", side, gBalanceDb);
+					if(HEAD_TURN) {   // queue the turn: it runs once the question is sent (during the throb)
+						float b = fabsf(gBalanceDb) < BALANCE_DEADBAND_DB ? 0.f : gBalanceDb;
+						float base = MICS_TURN_WITH_HEAD ? stepDeg(gStepTarget) : 0.f;
+						gPendingTurnDeg = fmaxf(-TURN_MAX_DEG, fminf(TURN_MAX_DEG, base + b * TURN_DEG_PER_DB));
+						gTurnPending = true;
+					}
 				}
 				// spend the tokens fed so far on this question (at least 1 when tokens are required)
 				gQuestionTokens = REQUIRE_TOKEN ? (int)gTokens.exchange(0) : DEFAULT_TOKENS;
 				if(gQuestionTokens < 1) gQuestionTokens = 1;
+				gQEnd = gClock; gPlayStarted = false; gPlayReadySeen = false;
+				if(TIMING_DEBUG) rt_printf("[t=0.00] Question finished (%.1f s recorded)\n", gRecLen / gRate);
 				gState = WAITING;   // the worker thread takes it from here
 			}
 		}
@@ -432,7 +572,7 @@ static void updateSwell(bool active)
 // Eyes: wake when a token is fed, throb while thinking, glow while answering, then fade out.
 static bool eyesOn(int state)
 {
-	bool awake = REQUIRE_TOKEN ? state != DORMANT : (state == RECORDING || state == WAITING || state == PLAYING);
+	bool awake = REQUIRE_TOKEN ? (state != DORMANT && gAwakeReady) : (state == RECORDING || state == WAITING || state == PLAYING);
 	if(awake) gLedLevel = fminf(1.f, gLedLevel + 1.f / (EYES_WAKE_SECONDS * gRate));
 	else      gLedLevel = fmaxf(0.f, gLedLevel - 1.f / (EYES_FADE_SECONDS * gRate));
 	float pulseTarget = (state == WAITING && LEDS_PULSE) ? 1.f : 0.f;   // ease in/out of the throb (~0.3 s)
@@ -446,11 +586,30 @@ static bool eyesOn(int state)
 static void readToken(BelaContext* context, unsigned d)
 {
 	gTokenRaw = digitalRead(context, d, TOKEN_PIN);
-	bool high = (gTokenRaw != 0) == TOKEN_ACTIVE_HIGH;
-	if(high == gTokenHigh) { gTokenStable = 0; return; }
-	if(++gTokenStable < (unsigned)(TOKEN_DEBOUNCE_SECONDS * gRate)) return;
-	gTokenHigh = high; gTokenStable = 0;
-	if(!high) return;
+	bool active = (gTokenRaw != 0) == TOKEN_ACTIVE_HIGH;   // true = beam blocked
+	if(!gTokenArmed) {   // start-up: wait until the pin has read "clear" steadily, then start counting
+		gTokenClearFrames = active ? 0 : gTokenClearFrames + 1;
+		if(gTokenClearFrames >= (unsigned)(TOKEN_ARM_SECONDS * gRate)) {
+			gTokenArmed = true;
+			rt_printf("Token sensor ready: beam clear (D%u = %d). Tokens count when it reads %d.\n",
+			          TOKEN_PIN, gTokenRaw, TOKEN_ACTIVE_HIGH ? 1 : 0);
+		}
+		return;
+	}
+	// A falling token can block the beam for only a millisecond or two, so: count it as soon as the pin has
+	// been "blocked" for TOKEN_MIN_PULSE_SECONDS, then ignore the pin for TOKEN_LOCKOUT_SECONDS (one token = one count).
+	if(gTokenLock) gTokenLock--;
+	if(!active) {
+		if(gTokenPulse) {
+			float ms = 1000.f * gTokenPulse / gRate;
+			if(gTokenPulse >= (unsigned)(TOKEN_MIN_PULSE_SECONDS * gRate) || ms > 0.05f)
+				rt_printf("  beam blocked for %.2f ms%s\n", ms, gTokenPulse >= (unsigned)(TOKEN_MIN_PULSE_SECONDS * gRate) ? "" : " (too short, ignored)");
+		}
+		gTokenPulse = 0;
+		return;
+	}
+	if(++gTokenPulse != (unsigned)(TOKEN_MIN_PULSE_SECONDS * gRate) + 1 || gTokenLock) return;
+	gTokenLock = (unsigned)(TOKEN_LOCKOUT_SECONDS * gRate);
 	int n = ++gTokens;
 	gAwakeFrames = 0;
 	if(CAL_MODE == 0) gChewFrames = (unsigned)(CHEW_SECONDS * gRate);   // the jaw chews the token
@@ -491,7 +650,7 @@ static void calibrate()
 // Eyelids in the ritual: open while awake, closed while asleep. Call once per audio frame.
 static void lidControl(int state)
 {
-	bool open = state != DORMANT;
+	bool open = state != DORMANT && gAwakeReady;   // only after the chew
 	float target = open ? LID_OPEN_US : LID_CLOSED_US;
 	float rate = fabsf(LID_OPEN_US - LID_CLOSED_US) / ((open ? LID_OPEN_SECONDS : LID_CLOSE_SECONDS) * gRate);
 	gLidUs = slewTo(gLidUs, target, rate);
@@ -579,6 +738,17 @@ void render(BelaContext* context, void*)
 			gTokens = 0; gState = state = DORMANT;
 			rt_printf("Time is past. The Head sleeps (tokens lost).\n");
 		}
+		// order after a token: chew first, then lids + eyes (gAwakeReady), then the turn
+		if(state == DORMANT) gAwakeReady = false;
+		else if(gChewFrames == 0 && !gAwakeReady) { gAwakeReady = true; if(REQUIRE_TOKEN) rt_printf("The eyes open.\n"); }
+		if(HEAD_TURN) {
+			if(gTurnPending && gAwakeReady && (state == WAITING || state == PLAYING)) { gTurnPending = false; turnTo(gPendingTurnDeg); }
+			if(state == DORMANT) {
+				if(++gAsleepFrames > TURN_HOME_DELAY_SECONDS * gRate && TURN_HOME_WHEN_ASLEEP && !gStepCoils && gStepPos != 0 && gChewFrames == 0) {
+					rt_printf("Back to centre.\n"); turnTo(0.f);
+				}
+			} else gAsleepFrames = 0;
+		}
 		if(state == LISTENING || state == DORMANT) {
 			gPreroll[gPreWrite] = y; gPreWrite = (gPreWrite + 1) % gPreroll.size();
 			if(gSettle) gSettle--;
@@ -595,8 +765,18 @@ void render(BelaContext* context, void*)
 		// output
 		float out = 0, voice = 0;
 		if(state == PLAYING) {
-			if(gPlayPos < gPlayLen) { voice = gPlay[gPlayPos++]; out = voice * OUTPUT_GAIN; }
+			if(!gPlayReadySeen) { gPlayReadySeen = true; gPlayReadyClock = gClock; }
+			if(gStepCoils) { /* still turning to face them: the answer waits */ }
+			else if(gPlayPos < gPlayLen) {
+				if(!gPlayStarted) {
+					gPlayStarted = true;
+					if(TIMING_DEBUG) rt_printf("[t=%.2f] Voice starts (held %.2f s waiting for the turn)\n",
+					                           tSince(), (float)((double)(gClock - gPlayReadyClock) / gRate));
+				}
+				voice = gPlay[gPlayPos++]; out = voice * OUTPUT_GAIN;
+			}
 			else {
+				if(TIMING_DEBUG) rt_printf("[t=%.2f] Answer finished\n", tSince());
 				gSettle = (unsigned)(0.5f * gRate);   // ignore our own tail
 				gWinSum = 0; gWinCount = 0; gAwakeFrames = 0;
 				if(REQUIRE_TOKEN && gTokens == 0) { gState = DORMANT; rt_printf("Done. The Head sleeps until the next token.\n"); }
@@ -612,6 +792,7 @@ void render(BelaContext* context, void*)
 		// servos (eyelids + jaw), then the eye LEDs (digital pins run at the audio rate on the Gem)
 		lidControl(state);
 		servoPulses(context, d);
+		if(HEAD_TURN) stepperFrame(context, d);
 		bool eyes = eyesOn(state);
 		if(context->digitalFrames) {
 			for(unsigned pin : LED_PINS) digitalWrite(context, d, pin, eyes ? HIGH : LOW);   // holds to the end of the block
@@ -619,6 +800,7 @@ void render(BelaContext* context, void*)
 		// voice to the amp: PHONES L -> speaker 1, PHONES R -> speaker 2 (same mono signal on both)
 		for(unsigned ch = 0; ch < context->audioOutChannels; ch++)
 			audioWrite(context, n, ch, (ch == 0 || BOTH_SPEAKERS) ? out : 0.f);
+		gClock++;
 	}
 }
 
