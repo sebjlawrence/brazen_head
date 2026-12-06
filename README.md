@@ -55,7 +55,7 @@ While the laptop thinks, the head plays a slow brassy throb and its eyes pulse i
 
 | Path | What it is |
 |---|---|
-| **`render.cpp`** | **The final Bela code**: the full ritual, condensed. Copy it into a Bela project to run the head. |
+| **`bela/final/`** | **The final Bela code**: the full ritual with the head turn. Copy its `render.cpp` into a Bela project to run the head. |
 | `bela/full_test/` | The testing and calibration version of the ritual (30 Nov), as a Bela project: the full ritual plus servo calibration modes, a no-token mode, the old button option and tuning printouts |
 | `bela/brazen_head_turn/` | The same 30 Nov code, under its original project name |
 | `bela/stepper_test/` | Stepper check: direction, then ±30° and ±90° sweeps |
@@ -127,7 +127,7 @@ Run all the Python commands from inside `server/`, with the virtual environment 
 ## Bela setup
 
 1. Connect the Bela to the laptop over USB and open its IDE at http://bela.local (or http://192.168.7.2).
-2. Make a new project (e.g. `brazen_head`) and replace its `render.cpp` with this repo's **`render.cpp`** (drag the file into the IDE's file list, or paste it in). For testing and calibration, use `bela/full_test/render.cpp` the same way. The Bela only builds a file called `render.cpp`.
+2. Make a new project (e.g. `brazen_head`) and replace its `render.cpp` with **`bela/final/render.cpp`** (drag the file into the IDE's file list, or paste it in). For testing and calibration, use `bela/full_test/render.cpp` the same way. The Bela only builds a file called `render.cpp`.
 3. Check the Bela can reach the laptop. With the server running, type this in the IDE's console:
    `curl http://192.168.7.1:8000/health`
    It should print `{"ok": true, ...}`. If it doesn't, try `192.168.6.1`, and put the address that works in `SERVER` at the top of `render.cpp`.
@@ -168,7 +168,7 @@ Edits made in the Bela IDE are saved on the Bela, not on the laptop: copy any ch
 
 **Rules that keep it safe and reliable:** the head never turns while the jaw chews, the answer waits until a turn has finished, the stepper's coils switch off when it's still, the two servo pulses are offset by 10 ms, and every servo pulse is clamped to safe limits.
 
-**Settings** (at the top of `render.cpp`):
+**Settings** (at the top of `bela/final/render.cpp`):
 
 | Setting | Value | Meaning |
 |---|---|---|
