@@ -56,6 +56,12 @@ bool setup(BelaContext* context, void*)
 {
 	gRate = context->audioSampleRate;
 	gPeriod = (unsigned)(gRate * 0.02f);   // one servo pulse every 20 ms
+	rt_printf("Digital pins: %u channels, %u frames per block (audio %u)\n",
+	          context->digitalChannels, context->digitalFrames, context->audioFrames);
+	if(context->digitalFrames == 0 || context->digitalChannels <= JAW_PIN) {
+		rt_printf("DIGITAL PINS ARE OFF in this project's settings: turn digital on (gear icon) and run again.\n");
+		return false;
+	}
 	pinMode(context, 0, TOKEN_PIN, INPUT);
 	for(unsigned pin : {LED_PINS[0], LED_PINS[1], LID_PIN, JAW_PIN}) pinMode(context, 0, pin, OUTPUT);
 	for(unsigned pin : STEP_PINS) pinMode(context, 0, pin, OUTPUT);
