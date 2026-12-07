@@ -58,6 +58,7 @@ While the laptop thinks, the head plays a slow brassy throb and its eyes pulse i
 | **`bela/final/`** | **The final Bela code**: the full ritual with the head turn, condensed from `full_test` (same behaviour and tuned values, without the test setups). Copy its `render.cpp` into a Bela project to run the head. |
 | `bela/full_test/` | The testing and calibration version of the ritual (30 Nov), as a Bela project: the full ritual plus servo calibration modes, a no-token mode, the old button option and tuning printouts |
 | `bela/brazen_head_turn/` | The same 30 Nov code, under its original project name |
+| `bela/hardware_test/` | Checks the eye LEDs, eyelids, jaw and break-beam on their own: steps through each in a loop and prints every token. No laptop needed |
 | `bela/stepper_test/` | Stepper check: direction, then ±30° and ±90° sweeps |
 | `bela/beam_test/` | Break-beam check: prints the token pin and how long each token blocked it |
 | `bela/brazen_head/` | The first Bela ritual (9 Nov): one mic, token button and eyes only |
@@ -270,6 +271,7 @@ From inside `server/`, with the virtual environment active:
   - `CAL_MODE` 1 (slow sweep) or 2 (one step per token) with `CAL_SERVO` 0 (lids) or 1 (jaw), to find servo positions
   - `REQUIRE_TOKEN = false` to test the mics and server without tokens
   - `PRINT_LEVELS`, `JAW_PRINT` and `TIMING_DEBUG` printouts, for the speech thresholds, the lip-sync and the listen / think / speak / turn timeline
+- **`bela/hardware_test`** checks the eye LEDs, eyelids, jaw and break-beam without the laptop: it loops through each (printing the step) and prints every token with how long it blocked the beam.
 - **`bela/stepper_test`** checks the stepper's direction and range; use the value that works for `STEP_DIRECTION`.
 - **`bela/beam_test`** checks the break-beam (its "clear"/"BROKEN" labels are backwards for this receiver; the numbers are right).
 
