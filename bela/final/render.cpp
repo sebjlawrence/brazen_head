@@ -40,7 +40,7 @@ static const float  AWAKE_SECONDS   = 20.0f;  // fed but nobody speaks: the head
 static const unsigned MIC_CHANNELS[] = {0, 1}; // left mic (LINE IN L), right mic (LINE IN R)
 static const float  MIC_GAIN_DB     = 36.0f;  // analogue preamp gain
 static const float  RIGHT_TRIM_DB   = 0.0f;   // matches the right mic to the left: speak from straight in front
-static const float  BALANCE_DEADBAND_DB = 2.0f; // within this, the voice counts as "in front"
+static const float  BALANCE_DEADBAND_DB = 0.7f; // within this, the voice counts as "in front" (was 2.0: too wide with plinth mics)
 static const float  OUTPUT_GAIN     = 0.5f;   // level sent to the amp
 static const float  START_FACTOR    = 4.0f;   // speech starts when the level is this many times the background
 static const float  MIN_START_LEVEL = 0.005f; // and at least this loud (RMS)
@@ -62,18 +62,18 @@ static const float  EYES_FADE_SECONDS = 2.0f;
 
 // eyelids
 static const unsigned LID_PIN       = 12;
-static const float  LID_CLOSED_US   = 900.f;
+static const float  LID_CLOSED_US   = 860.f;  // was 900: closes slightly further. If the servo hums when shut, raise it
 static const float  LID_OPEN_US     = 1525.f; // 625 us ~ 62 deg
 static const float  LID_OPEN_SECONDS  = 0.5f;
 static const float  LID_CLOSE_SECONDS = 0.8f;
-static const float  LID_LIMIT_MIN_US = 900.f, LID_LIMIT_MAX_US = 2100.f;   // never sent outside these
+static const float  LID_LIMIT_MIN_US = 850.f, LID_LIMIT_MAX_US = 2100.f;   // never sent outside these
 
 // jaw
 static const unsigned JAW_PIN       = 14;
 static const float  JAW_CLOSED_US   = 1700.f; // held while listening / thinking
 static const float  JAW_MOVE_MIN_US = 1800.f; // lowest point while chewing / speaking
 static const float  JAW_OPEN_US     = 2100.f; // widest while chewing / speaking
-static const float  JAW_GAPE_US     = 1900.f; // asleep: ajar, a slot for the token
+static const float  JAW_GAPE_US     = 1950.f; // asleep: ajar, a slot for the token (was 1900)
 static const float  JAW_GAPE_SECONDS = 2.0f;  // slow ease back to the gape after the answer
 static const float  JAW_SLEW_US_PER_S = 1500.f; // speed for closing
 static const int    CHEW_CYCLES     = 4;
@@ -96,7 +96,7 @@ static const float  TURN_MIN_DEG_S  = 2.f;    // start/stop speed
 static const float  TURN_RAMP_DEG   = 4.f;    // speeds up / slows down over this many degrees
 static const float  TURN_LIMIT_DEG  = 115.f;  // software limit (hard stops at about +/-122)
 static const float  TURN_MAX_DEG    = 60.f;   // never faces further round than this
-static const float  TURN_DEG_PER_DB = 10.f;   // left/right balance -> degrees. Tune: ask from ~45 deg to one side and adjust until the head ends up facing you
+static const float  TURN_DEG_PER_DB = 20.f;   // left/right balance -> degrees. Tune: ask from ~45 deg to one side and adjust until the head ends up facing you
 static const float  TURN_HOME_DELAY_SECONDS = 2.5f; // back to centre this long after it falls asleep
 
 // homing switch (microswitch in the neck, pressed by the cam whenever the head is turned to ITS RIGHT)

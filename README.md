@@ -85,8 +85,8 @@ Not committed (see `.gitignore`): `.venv/` (at the top of the folder), and insid
 | Stepper (28BYJ-48 + ULN2003) | D0–D3 → IN1–IN4 | Head turn; faces at most 60° to either side, software limit ±115° (hard stops ~±122°) |
 | IR break-beam receiver | D9 | Token sensor, 10 kΩ pull-up to 3.3 V; reads 1 with the chute clear, 0 while a token blocks it |
 | Eye LEDs | D10 (right), D11 (left) | Through 440 Ω (2 × 220 Ω) each |
-| Eyelid servo (FS90) | D12 (P2.29) | 900 µs closed, 1525 µs open (~62°) |
-| Jaw servo (MG90S) | D14 (P2.33) | 1700 µs closed, 1800–2100 µs moving, 1900 µs gape |
+| Eyelid servo (FS90) | D12 (P2.29) | 860 µs closed, 1525 µs open |
+| Jaw servo (MG90S) | D14 (P2.33) | 1700 µs closed, 1800–2100 µs moving, 1950 µs gape |
 | Homing microswitch (optional) | D4 | COM → Bela 3.3 V, NO → D4, 10 kΩ from D4 to Bela GND. Pressed by the cam under the big gear whenever the head is turned to its right |
 | Two capsule mics (in the plinth) | LINE IN L / R | Bias from the Bela's 3.3 V; mixed for the question. They don't turn, so their left/right loudness difference gives the angle the head turns to |
 | PAM8403 amp + two 40 mm speakers (in the plinth) | PHONES L | One mono voice; amp L in jumpered to R in so both speakers play |
@@ -184,7 +184,8 @@ Edits made in the Bela IDE are saved on the Bela, not on the laptop: copy any ch
 | `JAW_*_US`, `LID_*_US` | see Hardware | Servo positions, measured on the real head |
 | `JAW_GATE_DB`, `JAW_FULL_DB` | −40, −14 | How loud the voice must be for the jaw to start moving and to open fully |
 | `STEP_DIRECTION` | 1 | Flip if the head turns the wrong way |
-| `TURN_DEG_PER_DB` | 10 | How far the head turns per dB of left/right loudness difference |
+| `TURN_DEG_PER_DB` | 20 | How far the head turns per dB of left/right loudness difference |
+| `BALANCE_DEADBAND_DB` | 0.7 | Left/right differences smaller than this count as "in front" (no turn) |
 | `TURN_MAX_DEG`, `TURN_MAX_DEG_S` | 60, 12 | Furthest it faces round; turning speed |
 | `RIGHT_TRIM_DB` | 0 | Balances the two mics |
 | `HOMING_ENABLED` | false | true: find straight ahead with the homing switch at start-up. Tokens are ignored until it's done; if the switch never changes, it gives up and uses the start position |
