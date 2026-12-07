@@ -96,7 +96,7 @@ static const float  TURN_MIN_DEG_S  = 2.f;    // start/stop speed
 static const float  TURN_RAMP_DEG   = 4.f;    // speeds up / slows down over this many degrees
 static const float  TURN_LIMIT_DEG  = 115.f;  // software limit (hard stops at about +/-122)
 static const float  TURN_MAX_DEG    = 60.f;   // never faces further round than this
-static const float  TURN_DEG_PER_DB = 20.f;   // left/right balance -> degrees. Tune: ask from ~45 deg to one side and adjust until the head ends up facing you
+static const float  TURN_DEG_PER_DB = 14.f;   // left/right balance -> degrees. Tune: ask from ~45 deg to one side and adjust until the head ends up facing you
 static const float  TURN_HOME_DELAY_SECONDS = 2.5f; // back to centre this long after it falls asleep
 
 // homing switch (microswitch in the neck, pressed by the cam whenever the head is turned to ITS RIGHT)

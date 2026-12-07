@@ -184,7 +184,7 @@ Edits made in the Bela IDE are saved on the Bela, not on the laptop: copy any ch
 | `JAW_*_US`, `LID_*_US` | see Hardware | Servo positions, measured on the real head |
 | `JAW_GATE_DB`, `JAW_FULL_DB` | −40, −14 | How loud the voice must be for the jaw to start moving and to open fully |
 | `STEP_DIRECTION` | 1 | Flip if the head turns the wrong way |
-| `TURN_DEG_PER_DB` | 20 | How far the head turns per dB of left/right loudness difference |
+| `TURN_DEG_PER_DB` | 14 | How far the head turns per dB of left/right loudness difference |
 | `BALANCE_DEADBAND_DB` | 0.7 | Left/right differences smaller than this count as "in front" (no turn) |
 | `TURN_MAX_DEG`, `TURN_MAX_DEG_S` | 60, 12 | Furthest it faces round; turning speed |
 | `RIGHT_TRIM_DB` | 0 | Balances the two mics |
