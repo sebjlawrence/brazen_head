@@ -1,5 +1,7 @@
 # Bela side: the ritual pipeline
 
+> **AI disclosure:** the code in this repository was written primarily with Anthropic's Claude, with human oversight, checking, and digital and physical testing.
+
 `brazen_head/render.cpp`: the Bela listens on its mic, records your question when you speak,
 sends it to the laptop's `/ritual` endpoint, and plays the spoken answer and reveal on the headphones.
 

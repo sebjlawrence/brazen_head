@@ -8,6 +8,8 @@ You feed the head a token and ask it a question out loud. It chews the token, op
 
 Everything runs **locally**: no cloud, no API keys. A **Bela Gem Stereo** in the plinth runs the ritual (mics, token sensor, servos, stepper, eyes, speakers). A **laptop** connected over USB does the listening, thinking and speaking.
 
+> **AI disclosure:** the code in this repository was written primarily with Anthropic's Claude, with human oversight, checking, and digital and physical testing.
+
 **Contents:** [The ritual](#the-ritual) · [How it works](#how-it-works) · [Repository](#repository) · [Hardware](#hardware) · [Laptop setup](#laptop-setup) · [Bela setup](#bela-setup) · [Running a demo](#running-a-demo) · [Bela behaviour and settings](#bela-behaviour-and-settings) · [Server](#server) · [Testing and calibration](#testing-and-calibration) · [Troubleshooting](#troubleshooting) · [Credits](#credits)
 
 ---
@@ -305,4 +307,6 @@ From inside `server/`, with the virtual environment active:
 
 ## Credits
 
-Built with [Ollama](https://ollama.com), [Qwen3.5](https://ollama.com/library/qwen3.5), [nomic-embed-text](https://ollama.com/library/nomic-embed-text), [Piper](https://github.com/OHF-Voice/piper1-gpl), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and [Bela](https://bela.io). The knowledge base comes from [deseng-brain-public](https://github.com/sebjlawrence/deseng-brain-public). Code written with help from Claude (Anthropic).
+Built with [Ollama](https://ollama.com), [Qwen3.5](https://ollama.com/library/qwen3.5), [nomic-embed-text](https://ollama.com/library/nomic-embed-text), [Piper](https://github.com/OHF-Voice/piper1-gpl), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and [Bela](https://bela.io). The knowledge base comes from [deseng-brain-public](https://github.com/sebjlawrence/deseng-brain-public).
+
+**AI use:** the code was written primarily with [Claude](https://www.anthropic.com/claude) (Anthropic), with human oversight, checking, and digital and physical testing.
