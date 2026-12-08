@@ -156,7 +156,7 @@ static const float  JAW_SWEEP_MIN_US = 1700.f, JAW_SWEEP_MAX_US = 2350.f;  // ca
 // --- head turn (28BYJ-48 + ULN2003, 16T -> 72T; no homing switch yet) ---
 static const bool   HEAD_TURN       = true;   // false = the head stays still (everything else unchanged)
 static const unsigned STEP_PINS[4]  = {0, 1, 2, 3}; // D0-D3 -> ULN2003 IN1-IN4
-static const int    STEP_DIRECTION  = 1;      // the value that worked in stepper_test (+ = head turns to ITS LEFT)
+static const int    STEP_DIRECTION  = -1;     // -1 on the real head (8 Dec) (+ = head turns to ITS LEFT)
 static const float  HALF_STEPS_PER_DEG = 4076.f * 4.5f / 360.f;   // about 50.95
 static const float  TURN_MAX_DEG_S  = 12.f;   // cruise speed at the head (stepper_test used 8: drop to that if it skips)
 static const float  TURN_MIN_DEG_S  = 2.f;    // start/stop speed

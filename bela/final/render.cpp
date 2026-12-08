@@ -39,8 +39,8 @@ static const float  AWAKE_SECONDS   = 20.0f;  // fed but nobody speaks: the head
 // mics and voice (both mics and both speakers are in the plinth)
 static const unsigned MIC_CHANNELS[] = {0, 1}; // left mic (LINE IN L), right mic (LINE IN R)
 static const float  MIC_GAIN_DB     = 36.0f;  // analogue preamp gain
-static const float  RIGHT_TRIM_DB   = 0.0f;   // matches the right mic to the left: speak from straight in front
-static const float  BALANCE_DEADBAND_DB = 0.7f; // within this, the voice counts as "in front" (was 2.0: too wide with plinth mics)
+static const float  RIGHT_TRIM_DB   = 1.7f;   // matches the right mic to the left: speak from straight in front
+static const float  BALANCE_DEADBAND_DB = 0.3f; // within this, the voice counts as "in front"
 static const float  OUTPUT_GAIN     = 0.5f;   // level sent to the amp
 static const float  START_FACTOR    = 4.0f;   // speech starts when the level is this many times the background
 static const float  MIN_START_LEVEL = 0.005f; // and at least this loud (RMS)
@@ -89,7 +89,7 @@ static const float  JAW_FULL_DB     = -14.f;  // this loud: jaw at JAW_OPEN_US
 
 // head turn
 static const unsigned STEP_PINS[4]  = {0, 1, 2, 3}; // D0-D3 -> ULN2003 IN1-IN4
-static const int    STEP_DIRECTION  = 1;      // the value that worked in stepper_test (+ -> head turns to ITS LEFT)
+static const int    STEP_DIRECTION  = -1;     // -1 on the real head (8 Dec): with 1 it turned the wrong way (+ -> head turns to ITS LEFT)
 static const float  HALF_STEPS_PER_DEG = 4076.f * 4.5f / 360.f;
 static const float  TURN_MAX_DEG_S  = 12.f;   // cruise speed
 static const float  TURN_MIN_DEG_S  = 2.f;    // start/stop speed

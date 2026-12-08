@@ -8,7 +8,7 @@
 #include <cmath>
 
 static const unsigned STEP_PINS[4]  = {0, 1, 2, 3};   // D0-D3 -> IN1-IN4
-static const int    STEP_DIRECTION  = 1;              // flip to -1 if +60 turns the head to its RIGHT
+static const int    STEP_DIRECTION  = -1;             // -1 on the real head (8 Dec); flip if +60 turns the head to its RIGHT
 static const float  HALF_STEPS_PER_DEG = 4076.f * 4.5f / 360.f;
 static const float  MAX_DEG_S = 12.f, MIN_DEG_S = 2.f, RAMP_DEG = 4.f;   // cruise, start/stop, ramp length
 static const float  PAUSE_SECONDS = 1.0f;             // stop between moves
