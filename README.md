@@ -2,6 +2,10 @@
 
 The code for **the Brazen Head**, a talking brass oracle built for the Physical Computing module (Design Engineering, Imperial College London). Group 5: Sebastian Lawrence and Uthman Zakiuddin.
 
+**Result:** 12/12 test questions answered from 158 notes, with a median of 1.5 s per answer, on about £45 of a £50 budget.
+
+<p align="center"><img src="images/mimir.jpg" alt="The finished brass head on its wooden plinth, mouth open, with the laptop server behind" width="420"></p>
+
 You feed the head a token and ask it a question out loud. It chews the token, opens its eyes, turns to face you and answers in a deep, metallic voice. Then it gives away its secret: the answer was never oracular wisdom, just **your own course notes**. A small local LLM answers only from an Obsidian vault of Design Engineering notes, and the head tells you which note the answer came from.
 
 > *Mystify, then demystify.* The head plays on the mystique around LLMs, then reveals that your own past work did the thinking.
